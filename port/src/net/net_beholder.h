@@ -43,8 +43,13 @@ typedef struct NetBhEvent
 /** 1 when the library is loaded and online rooms are on. Loads it on first call. */
 s32 netBhAvailable(void);
 
-/** Host: announce this lobby; `port` is the bound game socket. */
-void netBhHostStart(const char *lobbyName, const char *build, s32 maxPlayers, u16 port);
+/** Whether HOST also lists the room online (default on); LAN and addresses work either way. */
+void netBhSetPublish(s32 on);
+s32 netBhPublish(void);
+
+/** Host: announce this lobby; `port` is the bound game socket, `lanKey` the key
+ *  its LAN adverts carry (guests list a room found both ways once). */
+void netBhHostStart(const char *lobbyName, const char *build, s32 maxPlayers, u16 port, u32 lanKey);
 void netBhHostUpdate(s32 players, const char *mode);
 void netBhHostStop(void);
 
@@ -56,8 +61,8 @@ void netBhCancelJoin(void);
 void netBhRefresh(void);
 
 /** The last list, rooms of this build only, as lobby entries (id = "bh:<room id>").
- *  Returns how many were written. */
-s32 netBhRooms(const char *build, NetLobbyEntry *out, s32 cap);
+ *  lanKeys[i] gets each room's LAN advert key (0 = none). Returns how many were written. */
+s32 netBhRooms(const char *build, NetLobbyEntry *out, u32 *lanKeys, s32 cap);
 
 /** Socket plumbing: 1 = the datagram was Beholder's (drop it). */
 s32 netBhOnPacket(const u8 *data, s32 len, const NetAddress *from);

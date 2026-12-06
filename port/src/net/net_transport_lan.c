@@ -84,6 +84,7 @@ typedef struct LanLink
     f64 lastHeardMs;
     f64 lastPingMs;
     s32 windowFullLogged;             /* the "window full" warning was logged this stall */
+    s32 relayed;                      /* through Beholder's relay, not peer to peer */
     NetReliable rel;
 } LanLink;
 
@@ -104,6 +105,9 @@ static struct
     u32 joinNonce;
     f64 joinStartMs, lastHelloMs;
     s32 bhWaiting;                          /* online room: Beholder is finding the host's address */
+    s32 bhJoinRelayed;                      /* ... and it answered through its relay */
+    NetAddress bhRelayFrom[LAN_MAX_LINKS];  /* host: joiners Beholder announced as relayed */
+    s32 bhRelayNext;
 
     /* listing */
     s32 listing;
@@ -420,6 +424,13 @@ static void hostOnHello(const NetAddress *from, NetReader *r)
         return;
     }
     l->nonce = nonce;
+    for (i = 0; i < LAN_MAX_LINKS; i++)
+    {
+        if (netAddressEqual(&s.bhRelayFrom[i], from))
+        {
+            l->relayed = 1;
+        }
+    }
     hostWelcome(l);
 
     /* the newcomer learns who is here; everyone else learns of the newcomer */
@@ -434,7 +445,7 @@ static void hostOnHello(const NetAddress *from, NetReader *r)
         }
     }
     pushEvent(NET_EV_PEER_JOINED, l->peer, l->name, 0);
-    pushEvent(NET_EV_LINK, l->peer, NULL, NET_LINK_DIRECT);
+    pushEvent(NET_EV_LINK, l->peer, NULL, l->relayed ? NET_LINK_RELAYED : NET_LINK_DIRECT);
 }
 
 static void hostDropLink(LanLink *l, const char *why)
@@ -503,7 +514,13 @@ static void guestOnWelcome(const NetAddress *from, NetReader *r)
     }
     s.role = LAN_ROLE_GUEST;
     s.self = you;
-    addLink(host, "host", from);
+    {
+        LanLink *l = addLink(host, "host", from);
+        if (l != NULL)
+        {
+            l->relayed = s.bhJoinRelayed;
+        }
+    }
 
     e = netEventMake(NET_EV_JOINED, 0, lobby);
     e.self = you;
@@ -523,6 +540,19 @@ static void guestOnRefuse(NetReader *r)
         resetSession();
         pushEvent(NET_EV_ERROR, 0, why, 0);
     }
+}
+
+static s32 isOnline(const NetLobbyEntry *e)
+{
+    return strncmp(e->id, NET_BH_ID_PREFIX, sizeof(NET_BH_ID_PREFIX) - 1) == 0;
+}
+
+/* A LAN room and an online one are the same room when one of each has the
+ * same name and size - for hosts on builds that put no LAN key in the
+ * room's Beholder meta (net_beholder.c); the key decides when there is one */
+static s32 sameRoom(const NetLobbyEntry *a, const NetLobbyEntry *b)
+{
+    return isOnline(a) != isOnline(b) && a->max == b->max && strcmp(a->name, b->name) == 0;
 }
 
 /* One lobby answers every probe that reaches it - the broadcast and the
@@ -549,9 +579,15 @@ static void guestOnAdvert(const NetAddress *from, NetReader *r)
     }
     for (i = 0; i < s.foundCount; i++)
     {
-        if (s.foundKey[i] == key)
+        if (s.foundKey[i] == key || (s.foundKey[i] == 0 && sameRoom(&e, &s.found[i])))
         {
-            if (s.foundLoopback[i] && !netAddressEqual(from, &loopback))
+            if (isOnline(&s.found[i]))
+            {   /* listed online first: on LAN it is reached directly */
+                s.foundKey[i] = key;
+                s.found[i] = e;
+                s.foundLoopback[i] = netAddressEqual(from, &loopback);
+            }
+            else if (s.foundLoopback[i] && !netAddressEqual(from, &loopback))
             {
                 s.found[i] = e;
                 s.foundLoopback[i] = 0;
@@ -611,7 +647,7 @@ static void onEnvelope(LanLink *l, NetChannel ch, const u8 *data, s32 len)
                     snprintf(l->name, sizeof(l->name), "%s", name);
                 }
                 pushEvent(present ? NET_EV_PEER_PRESENT : NET_EV_PEER_JOINED, src, name, 0);
-                pushEvent(NET_EV_LINK, src, NULL, (src == l->peer) ? NET_LINK_DIRECT : NET_LINK_RELAYED);
+                pushEvent(NET_EV_LINK, src, NULL, (src == l->peer && !l->relayed) ? NET_LINK_DIRECT : NET_LINK_RELAYED);
             }
             break;
         }
@@ -863,6 +899,7 @@ static void lanHost(const char *lobbyName, s32 maxPlayers)
         return;
     }
     snprintf(s.lobbyName, sizeof(s.lobbyName), "%s", lobbyName);
+    memset(s.bhRelayFrom, 0, sizeof(s.bhRelayFrom));
     s.role = LAN_ROLE_HOST;
     s.self = LAN_HOST_ID;
     s.nextPeerId = LAN_HOST_ID + 1;
@@ -875,7 +912,7 @@ static void lanHost(const char *lobbyName, s32 maxPlayers)
     snprintf(e.lobbyId, sizeof(e.lobbyId), "port %u", s.sock.port);
     netEventQueuePush(&s.events, &e);
     netLog("lan: hosting \"%s\" on UDP port %u", s.lobbyName, s.sock.port);
-    netBhHostStart(s.lobbyName, s.build, s.maxPlayers, s.sock.port);   /* and online, when Beholder is there */
+    netBhHostStart(s.lobbyName, s.build, s.maxPlayers, s.sock.port, s.lobbyKey);   /* and online, when Beholder is there */
 }
 
 /* an online room: Beholder introduces us, then the HELLO goes where it says */
@@ -896,6 +933,7 @@ static void lanJoinOnline(const char *roomId)
     s.joinStartMs = netCoreNowMs();
     memset(&s.joinAddr, 0, sizeof(s.joinAddr));
     s.bhWaiting = 1;
+    s.bhJoinRelayed = 0;
     if (!netBhJoin(roomId, s.build, s.name, s.sock.port))
     {
         resetSession();
@@ -994,12 +1032,18 @@ static void serviceBeholder(void)
                 break;
             case NET_BH_PEER_INCOMING:
                 /* its HELLO follows from addr; the punch probes already opened our side */
-                netLog("beholder: %s is joining from %s", e.name, addr);
+                netLog("beholder: %s is joining from %s (%s)", e.name, addr, e.text[0] ? e.text : "direct");
+                if (strcmp(e.text, "relay") == 0)
+                {
+                    s.bhRelayFrom[s.bhRelayNext] = e.addr;
+                    s.bhRelayNext = (s.bhRelayNext + 1) % LAN_MAX_LINKS;
+                }
                 break;
             case NET_BH_JOIN_READY:
                 if (s.role == LAN_ROLE_JOINING && s.bhWaiting)
                 {
-                    netLog("beholder: the host answered at %s", addr);
+                    netLog("beholder: the host answered at %s (%s)", addr, e.text[0] ? e.text : "direct");
+                    s.bhJoinRelayed = strcmp(e.text, "relay") == 0;
                     s.bhWaiting = 0;
                     s.joinAddr = e.addr;
                     s.joinStartMs = netCoreNowMs();
@@ -1020,16 +1064,33 @@ static void serviceBeholder(void)
             case NET_BH_ROOMS_UPDATED:
                 if (s.bhListing)
                 {
-                    const s32 n = netBhRooms(s.build, &s.found[s.foundCount], NET_LOBBY_LIST_MAX - s.foundCount);
-                    s32 i;
+                    NetLobbyEntry rooms[NET_LOBBY_LIST_MAX];
+                    u32 keys[NET_LOBBY_LIST_MAX];
+                    const s32 n = netBhRooms(s.build, rooms, keys, NET_LOBBY_LIST_MAX);
+                    s32 i, j, same = 0;
                     for (i = 0; i < n; i++)
                     {
-                        s.foundKey[s.foundCount + i] = 0;
-                        s.foundLoopback[s.foundCount + i] = 0;
+                        for (j = 0; j < s.foundCount; j++)
+                        {
+                            if ((keys[i] != 0) ? (s.foundKey[j] == keys[i]) : sameRoom(&s.found[j], &rooms[i]))
+                            {
+                                break;   /* found on LAN already: the direct way in is kept */
+                            }
+                        }
+                        if (j < s.foundCount)
+                        {
+                            same++;
+                            continue;
+                        }
+                        if (s.foundCount < NET_LOBBY_LIST_MAX)
+                        {
+                            s.foundKey[s.foundCount] = keys[i];
+                            s.foundLoopback[s.foundCount] = 0;
+                            s.found[s.foundCount++] = rooms[i];
+                        }
                     }
-                    s.foundCount += n;
                     s.bhListing = 0;
-                    netLog("beholder: %d online room(s) for this build", (int) n);
+                    netLog("beholder: %d online room(s) for this build (%d also on LAN)", (int) n, (int) same);
                 }
                 break;
             case NET_BH_ROOMS_FAILED:

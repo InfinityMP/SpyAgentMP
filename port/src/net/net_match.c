@@ -38,19 +38,55 @@ static struct
     s32 inputDelay;      /* ticks, from the host's start (0 = none yet) */
 } s;
 
-/* the host's pick: MATCH_INPUT_DELAY_MS in match ticks, rounded up;
- * GE_NETDELAY=<ticks> overrides it (testing high-latency links) */
+/* The host's pick, in match ticks (rounded up): MATCH_INPUT_DELAY_MS, or more
+ * when the lobby's links are slow. Guests reach each other through the host,
+ * so the slowest path is the two slowest guests' round trips added; input must
+ * cross it one way, with room for jitter. A relayed link (Beholder's relay,
+ * ~2x the direct round trip) lands at 6-7 ticks instead of stalling at 4.
+ * GE_NETDELAY=<ticks> overrides it (testing high-latency links). */
 static s32 inputDelay(void)
 {
     const char *e = getenv("GE_NETDELAY");
     const s32 v = (e != NULL) ? atoi(e) : 0;
-    s32 d;
+    s32 rtt1 = 0, rtt2 = 0, slot, ms, d;
 
     if (v > 0 && v < 60)
     {
         return v;
     }
-    d = (MATCH_INPUT_DELAY_MS * MATCH_TICK_HZ + 999) / 1000;
+    for (slot = 0; slot < NET_MAX_PLAYERS; slot++)
+    {
+        const NetMember *m = netSessionMemberInSlot(slot);
+        s32 rtt;
+        if (m == NULL || m->id == netSessionSelf())
+        {
+            continue;
+        }
+        rtt = m->rtt;
+        if (m->link == NET_LINK_RELAYED && rtt < 100)
+        {
+            rtt = 100;   /* relayed, not measured yet (a quick start): assume a slow path */
+        }
+        if (rtt > rtt1)
+        {
+            rtt2 = rtt1;
+            rtt1 = rtt;
+        }
+        else if (rtt > rtt2)
+        {
+            rtt2 = rtt;
+        }
+    }
+    ms = (rtt1 + rtt2) * 3 / 4 + 20;
+    if (ms < MATCH_INPUT_DELAY_MS)
+    {
+        ms = MATCH_INPUT_DELAY_MS;
+    }
+    else
+    {
+        netLog("slow links (round trips %d / %d ms): input delay %d ms", (int) rtt1, (int) rtt2, (int) ms);
+    }
+    d = (ms * MATCH_TICK_HZ + 999) / 1000;
     return (d < MATCH_INPUT_DELAY_MIN) ? MATCH_INPUT_DELAY_MIN : (d > MATCH_INPUT_DELAY_MAX) ? MATCH_INPUT_DELAY_MAX : d;
 }
 

@@ -19,6 +19,11 @@
 
 extern const char *portRootPath(const char *name);   /* main.c: <exe dir>/name */
 
+static s32 sPublish = 1;
+
+void netBhSetPublish(s32 on) { sPublish = on != 0; }
+s32 netBhPublish(void)        { return sPublish; }
+
 #if defined(_WIN32) && !defined(__EMSCRIPTEN__)
 
 /* ---- the library's ABI ---------------------------------------------------------------- */
@@ -196,17 +201,29 @@ static void jsonEscape(const char *in, char *out, s32 cap)
 
 /* ---- host ------------------------------------------------------------------------------ */
 
+/* "lan": the key the host's LAN adverts carry (8 hex digits), so a guest that
+ * finds the room both ways lists it once (net_transport_lan.c). The server
+ * allows it in goldeneyemp meta since beholder 5d3ea7e. */
+static u32 sLanKey;
+
 static void hostMeta(const char *mode, char *out, s32 cap)
 {
     char m[32];
     jsonEscape(mode, m, sizeof(m));
-    snprintf(out, (size_t) cap, "{\"mode\":\"%s\",\"level\":\"\"}", m);
+    snprintf(out, (size_t) cap, "{\"mode\":\"%s\",\"level\":\"\",\"lan\":\"%08x\"}", m, (unsigned) sLanKey);
 }
 
-void netBhHostStart(const char *lobbyName, const char *build, s32 maxPlayers, u16 port)
+void netBhHostStart(const char *lobbyName, const char *build, s32 maxPlayers, u16 port, u32 lanKey)
 {
     char meta[96];
 
+    sLanKey = lanKey;
+
+    if (!sPublish)
+    {
+        netLog("beholder: not listing \"%s\" online (LAN and address only)", lobbyName);
+        return;
+    }
     if (!netBhAvailable())
     {
         return;
@@ -214,6 +231,15 @@ void netBhHostStart(const char *lobbyName, const char *build, s32 maxPlayers, u1
     hostMeta("lobby", meta, sizeof(meta));
     b.maxPlayers = maxPlayers;
     b.hosting = b.hostStart(BH_GAME, lobbyName, bhVersion(build), maxPlayers, meta, port) == 0;
+    {   /* the close box and EXIT GAME end in exit(0): withdraw the room there,
+         * or it stays listed until the server's 90 s expiry */
+        static s32 armed;
+        if (b.hosting && !armed)
+        {
+            armed = 1;
+            atexit(netBhHostStop);
+        }
+    }
     netLog("beholder: announcing \"%s\" (%s, port %u)%s", lobbyName, bhVersion(build), port,
            b.hosting ? "" : " - refused by the client library");
 }
@@ -358,7 +384,7 @@ static const char *skipValue(const char *p)
     return p;
 }
 
-s32 netBhRooms(const char *build, NetLobbyEntry *out, s32 cap)
+s32 netBhRooms(const char *build, NetLobbyEntry *out, u32 *lanKeys, s32 cap)
 {
     const char *want;
     const char *p;
@@ -383,6 +409,7 @@ s32 netBhRooms(const char *build, NetLobbyEntry *out, s32 cap)
     {
         char id[48] = "", name[NET_LOBBY_NAME_MAX + 1] = "", version[40] = "";
         s32 players = 0, capacity = 0;
+        u32 lanKey = 0;
 
         p = skipWs(p);
         if (*p == ',')
@@ -419,6 +446,16 @@ s32 netBhRooms(const char *build, NetLobbyEntry *out, s32 cap)
             else if (*p == '"' && strcmp(key, "version") == 0)    p = readString(p, version, sizeof(version));
             else if (strcmp(key, "players") == 0)                 { players = atoi(p); p = skipValue(p); }
             else if (strcmp(key, "capacity") == 0)                { capacity = atoi(p); p = skipValue(p); }
+            else if (*p == '{' && strcmp(key, "meta") == 0)
+            {   /* the host's LAN advert key, inside its meta */
+                const char *end = skipValue(p);
+                const char *k = strstr(p, "\"lan\"");
+                if (k != NULL && k < end && (k = strchr(k + 5, '"')) != NULL && k < end)
+                {
+                    lanKey = (u32) strtoul(k + 1, NULL, 16);
+                }
+                p = end;
+            }
             else                                                  p = skipValue(p);
         }
         if (*p != '}')
@@ -439,6 +476,7 @@ s32 netBhRooms(const char *build, NetLobbyEntry *out, s32 cap)
             snprintf(e->host, sizeof(e->host), "online");
             e->players = players;
             e->max = capacity;
+            lanKeys[n - 1] = lanKey;
         }
     }
     return n;
@@ -494,9 +532,9 @@ s32 netBhPollEvent(NetBhEvent *out)
 #else /* no client library for this platform yet: LAN and addresses only */
 
 s32 netBhAvailable(void) { return 0; }
-void netBhHostStart(const char *lobbyName, const char *build, s32 maxPlayers, u16 port)
+void netBhHostStart(const char *lobbyName, const char *build, s32 maxPlayers, u16 port, u32 lanKey)
 {
-    (void) lobbyName; (void) build; (void) maxPlayers; (void) port;
+    (void) lobbyName; (void) build; (void) maxPlayers; (void) port; (void) lanKey;
 }
 void netBhHostUpdate(s32 players, const char *mode) { (void) players; (void) mode; }
 void netBhHostStop(void) {}
@@ -507,7 +545,7 @@ s32 netBhJoin(const char *roomId, const char *build, const char *name, u16 local
 }
 void netBhCancelJoin(void) {}
 void netBhRefresh(void) {}
-s32 netBhRooms(const char *build, NetLobbyEntry *out, s32 cap) { (void) build; (void) out; (void) cap; return 0; }
+s32 netBhRooms(const char *build, NetLobbyEntry *out, u32 *lanKeys, s32 cap) { (void) build; (void) out; (void) lanKeys; (void) cap; return 0; }
 s32 netBhOnPacket(const u8 *data, s32 len, const NetAddress *from) { (void) data; (void) len; (void) from; return 0; }
 void netBhFlush(NetSocket *sock) { (void) sock; }
 s32 netBhPollEvent(NetBhEvent *out) { (void) out; return 0; }
