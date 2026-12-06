@@ -32,8 +32,13 @@ Files next to the executable:
 | `Data/Logs/ge_direct.log` | The run log on Windows (the game opens no console window). |
 | `Data/Logs/crash.log` | Written if the game crashes. |
 | `Mods/` | Reserved for modded carts. This build loads the stock cart only. |
+| `beholder.dll` | Optional (Windows). Online rooms through [Beholder](https://beholder.anarqz.dev). Keeps its key in `Data/beholder.key`. |
 
 An older `midas.ini` (or `ge.ini`) is renamed to `gemp.ini` automatically on first run.
+
+### Online rooms
+
+With `beholder.dll` next to `GEMP.exe`, MULTIPLAYER > HOST also lists your game online, and JOIN shows the online rooms of the same game build next to the LAN lobbies. Joining an online room needs no address and no port forwarding: Beholder introduces the two games and they connect directly. Without the DLL, or with the environment variable `GE_BEHOLDER=0`, the game is LAN and ENTER ADDRESS only, as before. Online rooms never show the host's address; a player who joins learns it, as with any peer-to-peer game.
 
 ## Building
 

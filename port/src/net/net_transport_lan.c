@@ -30,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "net_beholder.h"
 #include "net_codec.h"
 #include "net_core.h"
 #include "net_queue.h"
@@ -48,6 +49,8 @@
 #define LAN_LIST_WAIT_MS   600.0
 #define LAN_PING_EVERY_MS  1000.0
 #define LAN_TIMEOUT_MS     6000.0
+#define LAN_BH_JOIN_GIVE_UP_MS 45000.0   /* Beholder: STUN + up to 30 s of punching, then the relay */
+#define LAN_BH_LIST_WAIT_MS    5000.0    /* how long a search waits for Beholder's room list */
 
 enum LanKind
 {
@@ -100,10 +103,13 @@ static struct
     NetAddress joinAddr;
     u32 joinNonce;
     f64 joinStartMs, lastHelloMs;
+    s32 bhWaiting;                          /* online room: Beholder is finding the host's address */
 
     /* listing */
     s32 listing;
     f64 listUntilMs;
+    s32 bhListing;                          /* Beholder's room list not in yet */
+    f64 bhListUntilMs;
     NetLobbyEntry found[NET_LOBBY_LIST_MAX];
     u32 foundKey[NET_LOBBY_LIST_MAX];       /* the advertising lobby's key */
     s32 foundLoopback[NET_LOBBY_LIST_MAX];  /* heard only on 127.0.0.1 so far */
@@ -274,11 +280,21 @@ static void sendPeerNotice(LanLink *to, s32 about, const char *name, s32 present
 
 static void resetSession(void)
 {
+    if (s.role == LAN_ROLE_HOST)
+    {
+        netBhHostStop();
+    }
+    if (s.bhWaiting)
+    {
+        netBhCancelJoin();
+        s.bhWaiting = 0;
+    }
     memset(s.links, 0, sizeof(s.links));
     netMessageQueueClear(&s.inbox);
     s.role = LAN_ROLE_NONE;
     s.self = 0;
     s.listing = 0;
+    s.bhListing = 0;
 }
 
 static void closeSession(const char *why)
@@ -780,6 +796,15 @@ static void serviceJoin(f64 now)
     {
         return;
     }
+    if (s.bhWaiting)
+    {   /* no address to greet yet: Beholder answers with NET_BH_JOIN_READY / _FAILED */
+        if (now - s.joinStartMs > LAN_BH_JOIN_GIVE_UP_MS)
+        {
+            resetSession();
+            pushEvent(NET_EV_ERROR, 0, "the online room did not answer", 0);
+        }
+        return;
+    }
     if (now - s.joinStartMs > LAN_JOIN_GIVE_UP_MS)
     {
         char addr[NET_LOBBY_ID_MAX + 1], text[NET_EVENT_TEXT_MAX];
@@ -801,6 +826,15 @@ static void serviceList(f64 now)
     if (!s.listing || now < s.listUntilMs)
     {
         return;
+    }
+    if (s.bhListing && now < s.bhListUntilMs)
+    {
+        return;   /* the online rooms are still on their way */
+    }
+    if (s.bhListing)
+    {
+        netLog("beholder: no room list in %.0f s - showing LAN lobbies only", LAN_BH_LIST_WAIT_MS / 1000.0);
+        s.bhListing = 0;
     }
     s.listing = 0;
     e = netEventMake(NET_EV_LOBBY_LIST, 0, NULL);
@@ -841,11 +875,42 @@ static void lanHost(const char *lobbyName, s32 maxPlayers)
     snprintf(e.lobbyId, sizeof(e.lobbyId), "port %u", s.sock.port);
     netEventQueuePush(&s.events, &e);
     netLog("lan: hosting \"%s\" on UDP port %u", s.lobbyName, s.sock.port);
+    netBhHostStart(s.lobbyName, s.build, s.maxPlayers, s.sock.port);   /* and online, when Beholder is there */
+}
+
+/* an online room: Beholder introduces us, then the HELLO goes where it says */
+static void lanJoinOnline(const char *roomId)
+{
+    if (!netBhAvailable())
+    {
+        pushEvent(NET_EV_ERROR, 0, "online rooms are not available (no beholder.dll)", 0);
+        return;
+    }
+    if (!openSocket(0))
+    {
+        pushEvent(NET_EV_ERROR, 0, "could not open a UDP socket", 0);
+        return;
+    }
+    s.role = LAN_ROLE_JOINING;
+    s.joinNonce = (u32) netCoreNowMs() ^ ((u32) s.sock.port << 16);
+    s.joinStartMs = netCoreNowMs();
+    memset(&s.joinAddr, 0, sizeof(s.joinAddr));
+    s.bhWaiting = 1;
+    if (!netBhJoin(roomId, s.build, s.name, s.sock.port))
+    {
+        resetSession();
+        pushEvent(NET_EV_ERROR, 0, "could not ask for the online room", 0);
+    }
 }
 
 static void lanJoin(const char *lobbyId)
 {
     closeSession(NULL);
+    if (strncmp(lobbyId, NET_BH_ID_PREFIX, sizeof(NET_BH_ID_PREFIX) - 1) == 0)
+    {
+        lanJoinOnline(lobbyId + sizeof(NET_BH_ID_PREFIX) - 1);
+        return;
+    }
     if (!netAddressParse(lobbyId, LAN_PORT_FIRST, &s.joinAddr))
     {
         pushEvent(NET_EV_ERROR, 0, "not an address: use IP or IP:port", 0);
@@ -876,6 +941,12 @@ static void lanList(void)
     s.listing = 1;
     s.foundCount = 0;
     s.listUntilMs = netCoreNowMs() + LAN_LIST_WAIT_MS;
+    if (netBhAvailable())
+    {
+        s.bhListing = 1;
+        s.bhListUntilMs = netCoreNowMs() + LAN_BH_LIST_WAIT_MS;
+        netBhRefresh();
+    }
 
     beginPacket(&w, buf, sizeof(buf), LAN_DISCOVER);
     netWriteString(&w, s.build);
@@ -895,9 +966,83 @@ static void lanLeave(void)
 
 static void lanAdvertise(s32 players, s32 maxPlayers)
 {
-    /* nothing to publish: adverts are answered live from the links */
-    (void) players;
+    /* LAN adverts are answered live from the links; Beholder's listing is told */
     (void) maxPlayers;
+    if (s.role == LAN_ROLE_HOST)
+    {
+        netBhHostUpdate(players, NULL);
+    }
+}
+
+/* what Beholder reported since the last pump */
+static void serviceBeholder(void)
+{
+    NetBhEvent e;
+    char addr[NET_LOBBY_ID_MAX + 1];
+    s32 guard;
+
+    for (guard = 0; guard < 32 && netBhPollEvent(&e); guard++)
+    {
+        netAddressFormat(&e.addr, addr, sizeof(addr));
+        switch (e.type)
+        {
+            case NET_BH_HOSTING:
+                netLog("beholder: room online, id %s (NAT %s)", e.text, e.name);
+                break;
+            case NET_BH_HOST_ERROR:
+                netLog("beholder: host: %s", e.text);
+                break;
+            case NET_BH_PEER_INCOMING:
+                /* its HELLO follows from addr; the punch probes already opened our side */
+                netLog("beholder: %s is joining from %s", e.name, addr);
+                break;
+            case NET_BH_JOIN_READY:
+                if (s.role == LAN_ROLE_JOINING && s.bhWaiting)
+                {
+                    netLog("beholder: the host answered at %s", addr);
+                    s.bhWaiting = 0;
+                    s.joinAddr = e.addr;
+                    s.joinStartMs = netCoreNowMs();
+                    guestSendHello();
+                }
+                break;
+            case NET_BH_JOIN_FAILED:
+                netLog("beholder: join failed: %s", e.text);
+                if (s.role == LAN_ROLE_JOINING && s.bhWaiting)
+                {
+                    char why[NET_EVENT_TEXT_MAX];
+                    snprintf(why, sizeof(why), "online room: %s", e.text);
+                    s.bhWaiting = 0;
+                    resetSession();
+                    pushEvent(NET_EV_ERROR, 0, why, 0);
+                }
+                break;
+            case NET_BH_ROOMS_UPDATED:
+                if (s.bhListing)
+                {
+                    const s32 n = netBhRooms(s.build, &s.found[s.foundCount], NET_LOBBY_LIST_MAX - s.foundCount);
+                    s32 i;
+                    for (i = 0; i < n; i++)
+                    {
+                        s.foundKey[s.foundCount + i] = 0;
+                        s.foundLoopback[s.foundCount + i] = 0;
+                    }
+                    s.foundCount += n;
+                    s.bhListing = 0;
+                    netLog("beholder: %d online room(s) for this build", (int) n);
+                }
+                break;
+            case NET_BH_ROOMS_FAILED:
+                if (s.bhListing)
+                {
+                    netLog("beholder: room list failed: %s", e.text);
+                    s.bhListing = 0;
+                }
+                break;
+            default:
+                break;
+        }
+    }
 }
 
 static void lanUpdate(void)
@@ -914,8 +1059,17 @@ static void lanUpdate(void)
         {
             break;
         }
+        if (netBhOnPacket(buf, n, &from))
+        {
+            continue;   /* Beholder's (STUN, punch probes, relay control) */
+        }
         onPacket(&from, buf, n);
     }
+    if (s.sock.open)
+    {
+        netBhFlush(&s.sock);
+    }
+    serviceBeholder();
     serviceJoin(now);
     serviceLinks(now);
     serviceList(now);
