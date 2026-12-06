@@ -274,6 +274,31 @@ static void build(int inStage, int inFrontMenus)
             m->setCount++;
         }
     }
+    {   /* GAMEPLAY: the port's cheats, after the options (a mission takes them as it starts) */
+        const int locked = inStage || online;
+        int k;
+        for (k = 0; k < portMpOvCheatCount() && m->setCount < OV_SET_ROWS; k++)
+        {
+            PortMpOvRow *r = &m->set[m->setCount];
+            const int on = portMpOvCheatOn(k);
+            memset(r, 0, sizeof(*r));
+            snprintf(r->key, sizeof(r->key), "cheat%d", k);
+            snprintf(r->label, sizeof(r->label), "Cheat: %s", portMpOvCheatName(k));
+            snprintf(r->choice[0], sizeof(r->choice[0]), "%s", "Off");
+            snprintf(r->choice[1], sizeof(r->choice[1]), "%s", "On");
+            r->values[0] = 0;
+            r->values[1] = 1;
+            r->count = 2;
+            r->cur = on;
+            snprintf(r->value, sizeof(r->value), "%s", r->choice[on]);
+            r->section = 4;
+            r->locked = locked;
+            snprintf(m->help[m->setCount], OV_HELP_MAX, "%s",
+                     locked ? "Set outside a mission and outside an online room, as on Rare's cheat screen."
+                            : "Takes effect when the next mission starts. A mission played with a cheat on is not recorded.");
+            m->setCount++;
+        }
+    }
     for (i = 0; i < sizeof(sQuickRows) / sizeof(sQuickRows[0]) && m->quickCount < OV_QUICK_ROWS; i++)
     {
         const s32 o = portOptFind(sQuickRows[i]);
@@ -340,6 +365,18 @@ static void run(const OvCmd *c, int inStage)
         case OV_CMD_OPTSET:
         {
             const s32 o = portOptFind(c->text);
+            if (strncmp(c->text, "cheat", 5) == 0 && o < 0)
+            {
+                if (inStage || portNetInLobby())
+                {
+                    portConLogf("ge: overlay: %s refused (in a mission or an online room)\n", c->text);
+                }
+                else
+                {
+                    portMpOvCheatSet(atoi(c->text + 5), c->arg != 0);
+                }
+                break;
+            }
             if (o < 0) break;
             if (strcmp(c->text, "n64_aa") == 0)
             {

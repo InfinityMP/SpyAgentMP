@@ -3243,11 +3243,8 @@ void init_menu06_modeselect(void)
 {
 #ifndef TARGET_N64
     frontDropUnearnedCheats();
-    /* back from a lobby's setup: this screen is where online play ends */
-    if (portNetInLobby())
-    {
-        portNetLeave();
-    }
+    /* an online room is the overlay's (CONNECTION > LEAVE): walking Rare's
+     * menus, back from a match's setup included, keeps it */
 #endif
     gamemode = GAMEMODE_INTRO;
     tab_next_selected = FALSE;
@@ -7962,7 +7959,9 @@ int portMpOvDescribe(PortMpOvRow *rows, int cap, int online)
 
     /* scenario: the ones this many players can play */
     r = portMpOvRow(rows, &n, cap, "scenario", "Scenario", PORT_MPOV_SEC_MATCH);
-    for (i = 0; i < PORT_SCEN_LISTED; i++)
+    /* Rare's team scenarios (2v2, 3v1, 2v1) are the Teams row here, but one
+     * picked on Rare's own setup screen still shows as what is in force */
+    for (i = 0; i < MPSCENARIOS_MAX; i++)
     {
         if (portScenValid(i) || i == scenario)
         {
@@ -9834,6 +9833,33 @@ static s32 portCheatOnPortTab(s32 cheat)
         }
     }
     return FALSE;
+}
+
+/* the overlay's SETTINGS > GAMEPLAY rows for them (port_mpoverlay.h) */
+int portMpOvCheatCount(void)
+{
+    return PORT_CHEAT_COUNT;
+}
+
+const char *portMpOvCheatName(int k)
+{
+    static const char *const names[PORT_CHEAT_COUNT] = { "Line Mode", "Sniper Rifle + Rockets", "Enemy Friendly Fire", "Unlock All Doors" };
+    return (k >= 0 && k < PORT_CHEAT_COUNT) ? names[k] : "";
+}
+
+int portMpOvCheatOn(int k)
+{
+    return (k >= 0 && k < PORT_CHEAT_COUNT) ? (g_CheatActivated[port_cheat_ids[k]] != 0) : 0;
+}
+
+/* outside a mission only, as Rare's cheat screen (a mission picks them up as it starts) */
+void portMpOvCheatSet(int k, int on)
+{
+    if (k >= 0 && k < PORT_CHEAT_COUNT)
+    {
+        g_CheatActivated[port_cheat_ids[k]] = on ? TRUE : FALSE;
+        update_menu15_cheat();   /* the cheat-run flags: a mission with one on goes unrecorded */
+    }
 }
 
 #endif

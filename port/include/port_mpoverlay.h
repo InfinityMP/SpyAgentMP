@@ -50,6 +50,13 @@ int portMpOvSet(const char *key, int value);
 /* a custom weapon set's catalog entry by item number (front.c) */
 const char *portMpOvWeaponName(int item);
 
+/* the port's own cheats (Line Mode, Sniper/Rocket, Enemy FF, Unlock Doors):
+ * never earned, always offered; set outside a mission, which picks them up */
+int portMpOvCheatCount(void);
+const char *portMpOvCheatName(int k);
+int portMpOvCheatOn(int k);
+void portMpOvCheatSet(int k, int on);
+
 /* the characters, in the pickers' order */
 int portMpOvCharCount(void);
 int portMpOvCharAt(int pos);                    /* -> mp_chr_setup index */

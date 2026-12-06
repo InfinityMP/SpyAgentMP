@@ -1248,7 +1248,7 @@ void bindRow(int i, float width)
 void buttonsPage(ImVec2 at, float w, float h)
 {
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    const bool waiting = gModel.bindCapRow >= 0;
+    const bool waiting = gModel.bindCount > 0 && gModel.bindCapRow >= 0;
     const float footH = S(44);
     ImGui::SetCursorScreenPos(at);
     ImGui::BeginChild("buttons", ImVec2(w, h - footH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
@@ -1398,7 +1398,7 @@ void settingsTab(ImVec2 at, float w, float h)
 {
     ImDrawList *dl = ImGui::GetWindowDrawList();
     constexpr int kSetPages = OV_SET_CATS + 1;   /* the option pages, then BUTTONS */
-    if (gModel.bindCapRow >= 0)
+    if (gModel.bindCount > 0 && gModel.bindCapRow >= 0)
         gSetCat = kButtonsCat;   /* a row waits for a press: stay on it */
 
     /* the pages: LT / RT, Z / C, or a click */
@@ -1522,6 +1522,7 @@ extern "C" void ovUiOpened(int tab, int page)
         const char *e = getenv("GE_OVERLAY");
         if (e != nullptr && e[0] == 'w' && tab == PORT_OVERLAY_TAB_GAME) gWsetEdit = true;
         if (e != nullptr && e[0] == 's' && e[1] == 'b' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = kButtonsCat;   /* "sbuttons" */
+        if (e != nullptr && e[0] == 's' && e[1] == 'g' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = 4;             /* "sgameplay" */
     }
     if (page >= 0 && page < PORT_OVERLAY_PAGE_CHARS)
     {
