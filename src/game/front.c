@@ -505,36 +505,6 @@ struct coord3d folderpositions[] = {
 
 struct rectbbox folder_option_COPY_bound = { 0 };
 struct rectbbox folder_option_ERASE_bound = { 0 };
-#ifndef TARGET_N64
-/* PORT: the Files screen's bottom bar has four buttons (Copy / Erase / Options
- * / Exit Game) instead of Rare's two (docs/port/files-screen-buttons.md); like
- * the vanilla ones, their hit boxes are rebuilt every frame. */
-enum { PORT_FSBTN_COPY, PORT_FSBTN_ERASE, PORT_FSBTN_OPTIONS, PORT_FSBTN_EXIT, PORT_FSBTN_COUNT };
-/* The four buttons sit in two rows of two at 0.8 scale, centred on Rare's bar
- * line (y 285), because four in one row only fit at ~0.7. The space between the
- * folders (y ~250) and the letterbox (y ~314) only fits two 26 px rows, so
- * don't go past ~0.85 scale. */
-#define PORT_FSBTN_Y_TOP     270   /* Copy, Erase */
-#define PORT_FSBTN_Y_BOTTOM  298   /* Options, Exit Game */
-#define PORT_FSBTN_X_LEFT    270   /* icon centres of the two columns; "Exit Game" ends at ~419 of 440 */
-#define PORT_FSBTN_X_RIGHT   360
-#define PORT_FSBTN_SCALE     0.8f  /* of Rare's size: icons AND labels */
-#define PORT_FSBTN_LABEL_GAP 4     /* px between an icon's right edge and its label */
-#define PORT_FSBTN_HIT_PAD   3     /* the click box is this much bigger than what is drawn, every side */
-static struct rectbbox port_filesel_btn_bound[PORT_FSBTN_COUNT];
-/* the modal box (defined with the Files screen's exit prompt, further down:
- * that prompt is its first caller and the code came out of it) */
-static void portDlgOpen(const char *title, const char *yes, const char *no, s32 def);
-static void portSheetSeedDevices(void);
-static s32 portSheetStyleMenu(s32 code);
-static s32 portSheetStyleCode(s32 menu);
-static s32 portDlgIsOpen(void);
-static void portDlgClose(void);
-static s32 portDlgTick(void);
-static s32 portDlgSaidYes(void);
-static Gfx *portDlgDraw(Gfx *DL);
-static s32 port_filesel_options_selected = FALSE; /* OPTIONS clicked: menu change at the end of the tick */
-#endif
 
 struct mission_folder_setup mission_folder_setup_entries[] = {
   /* string_ptr  folder_text_preset                                                         icon_text_preset                                            stage_id           unknown type             mission_num briefing_name_ptr */
@@ -1298,22 +1268,6 @@ int frontGetPlayersFavoriteWeaponInHand(int player,int hand) {
 void frontUpdateControlStickPosition(void) {
     s8 stickx = joyGetStickX(PLAYER_1);
     s8 sticky = -joyGetStickY(PLAYER_1);
-#ifndef TARGET_N64
-    {   /* A pad's D-pad does not move the crosshair: on Pro / Standard layouts
-         * it arrives as full-deflection digital Move, so that axis is dropped
-         * here and steps the open list instead (interface_menu1C_portsheet);
-         * the analog stick, keyboard and mouse still point. */
-        extern s32 portInputPadDigMoveP1(s32 *dx, s32 *dy) __attribute__((weak)); /* input_pc.c */
-        s32 ddx = 0;
-        s32 ddy = 0;
-
-        if (portInputPadDigMoveP1 != NULL && portInputPadDigMoveP1(&ddx, &ddy))
-        {
-            if (ddx != 0) stickx = 0;
-            if (ddy != 0) sticky = 0;
-        }
-    }
-#endif
 
 
     if (stickx < -5) {
@@ -1471,7 +1425,7 @@ Gfx *frontDrawCursor(Gfx *DL)
      * self-expires (video.c) and frontend frames fall back to 4:3 on their own.
      * Clearing it here used to break the wide-rendered watch (pause) frames. */
 
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
     if (portOskIsOpen())
     {   /* the crosshair is pinned under the keyboard: parked over it, it looks
          * like a second key lit (port_osk.c lights the key the mouse points at) */
@@ -1912,20 +1866,6 @@ Gfx *constructor_menu00_legalscreen(Gfx *DL)
     }
     while (legal_text_ptr < legal_text_end);
 
-#ifndef TARGET_N64
-    {   /* PORT: the "GoldeneyeMP: Build ..." line, centred one line above the
-         * heading (16 units, mirroring the old offset below it). The stamp is
-         * sysstubs.c's (git commit count + build date), the same string the log
-         * prints, so it is not a lang string. */
-        extern const char *portBuildString(void);
-        extern const char *portPlatformName(void);   /* the git branch, else "PC-Port" (sysstubs.c) */
-        char line[96];
-
-        sprintf(line, "GoldeneyeMP %s: Build %s\n", portPlatformName(), portBuildString());
-        DL = display_aligned_white_text_to_screen(DL, 220, 16, CENTER_ALIGN, CENTER_ALIGN, (u8 *) line,
-                                                  (s32) ptrFontZurichBoldChars, (s32) ptrFontZurichBold);
-    }
-#endif
 
     return DL;
 }
@@ -2643,10 +2583,6 @@ void init_menu05_fileselect(void)
     tab_prev_selected = FALSE;
     folder_selected_for_deletion = FOLDER_INVALID;
     folder_selected_for_deletion_choice = FOLDER2;
-#ifndef TARGET_N64
-    port_filesel_options_selected = FALSE;
-    portDlgClose(); /* an Exit Game box left up by the idle timeout must not come back armed */
-#endif
     sub_GAME_7F008DE4(&DL, &size);
     load_walletbond();
     if (maybe_is_in_menu){
@@ -2816,22 +2752,6 @@ s32 interface_menu05_fileselect(void)
             sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
         }
     }
-#ifndef TARGET_N64
-    else if (portDlgIsOpen())
-    {   /* EXIT GAME "Are you sure?" - Yes / No. The cursor stays live (mouse
-         * users click a button), and the box itself owns all of that now. */
-        if (portDlgTick() && portDlgSaidYes())
-        {
-#ifdef GE_VIDEO
-            extern void portRequestQuit(void); /* video.c: SDL_QUIT, the close box's path (ini saved by the atexit hook) */
-            portRequestQuit();
-#else
-            extern void exit(int);
-            exit(0);
-#endif
-        }
-    }
-#endif
     else
     {
         for (foldernum = FOLDER1; foldernum < MAX_FOLDER_COUNT; foldernum++)
@@ -2932,49 +2852,6 @@ s32 interface_menu05_fileselect(void)
             }
         }
 
-#ifndef TARGET_N64
-        if (joyGetButtonsPressedThisFrame(PLAYER_1, A_BUTTON | Z_TRIG | START_BUTTON) != 0)
-        {   /* the four bottom-bar buttons; Copy / Erase arm the cursor icon
-             * exactly as Rare's did, the two new ones act on their own */
-            s32 hit = -1;
-            s32 b;
-
-            for (b = 0; b < PORT_FSBTN_COUNT; b++)
-            {
-                if ((port_filesel_btn_bound[b].left <= cursor_h_pos)
-                    && (cursor_h_pos <= port_filesel_btn_bound[b].right)
-                    && (port_filesel_btn_bound[b].up <= cursor_v_pos)
-                    && (cursor_v_pos <= port_filesel_btn_bound[b].down))
-                {
-                    hit = b;
-                    break;
-                }
-            }
-
-            if ((hit == PORT_FSBTN_COPY) || (hit == PORT_FSBTN_ERASE))
-            {
-                folder_selection_screen_option_icon = (hit == PORT_FSBTN_COPY) ? 1 : 2;
-                sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, DOOR_LOCK_SFX, NULL);
-            }
-            else if (hit == PORT_FSBTN_OPTIONS)
-            {
-                folder_selection_screen_option_icon = 0;
-                port_filesel_options_selected = TRUE;
-                sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, DOOR_METAL_CLOSE_SFX, NULL);
-            }
-            else if (hit == PORT_FSBTN_EXIT)
-            {
-                folder_selection_screen_option_icon = 0;
-                portDlgOpen("Are you sure?\n", "Yes\n", "No\n", 0);
-                sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-            }
-            else if (folder_selection_screen_option_icon != 0)
-            {
-                folder_selection_screen_option_icon = 0;
-                sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-            }
-        }
-#else
         if (joyGetButtonsPressedThisFrame(PLAYER_1, A_BUTTON | Z_TRIG | START_BUTTON) != 0)
         {
             if ((folder_option_COPY_bound.left <= cursor_h_pos)
@@ -2999,7 +2876,6 @@ s32 interface_menu05_fileselect(void)
                 sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
             }
         }
-#endif
         else if ((joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON) != 0)
             && (folder_selection_screen_option_icon != 0))
         {
@@ -3010,18 +2886,6 @@ s32 interface_menu05_fileselect(void)
         frontUpdateControlStickPosition();
     }
 
-#ifndef TARGET_N64
-    if (port_filesel_options_selected)
-    {   /* OPTIONS: its page draws folder 1's paper the way the Files menu
-         * draws a picked folder's (frontSetupMenuBackground needs a folder) */
-        port_filesel_options_selected = FALSE;
-        selected_folder_num = FOLDER1;
-        frontChangeMenu(MENU_PORT_OPTIONS, FALSE);
-        setCursorPOSforMode(0);
-
-        return 0;
-    }
-#endif
     if (selected_folder_num >= FOLDER1)
     {
         frontChangeMenu(MENU_MODE_SELECT, FALSE);
@@ -3064,252 +2928,6 @@ char* get_ptr_difficulty_name(s32 difficulty)
 }
 
 
-#ifndef TARGET_N64
-/* ---- A MODAL BOX, FOR ANY SCREEN ------------------------------------------
- *
- * A reusable confirm dialog, lifted out of the Files screen's Exit Game prompt
- * so anything that needs confirming (deleting a saved layout, resetting a pad's
- * bindings, discarding an edit) can use it.
- *
- * It is modal: while one is open the screen underneath takes no input, so a
- * caller runs portDlgTick() first and does nothing else on a frame where it
- * returns 0.
- *
- * The answer is a pick, so it works on both pad and mouse: D-pad or C
- * left/right move the pick, moving the cursor over an answer picks it (a
- * resting cursor never overrides the pad), A acts on the pick and B cancels.
- * The caller chooses the starting pick; for a destructive question it should be
- * the harmless answer, so a stray press never deletes anything.
- */
-/* The box is 140x52 at y 135 on the frontend's 440x330, where the exit prompt always sat.
- * It is deliberately not centred, so it doesn't overlap the Files screen's
- * photographs, which draw on top. */
-#define PORT_DLG_W        140   /* a MINIMUM: a long question widens the box */
-#define PORT_DLG_PAD      12    /* clear space either side of the question */
-#define PORT_DLG_H        52
-#define PORT_DLG_T        135
-#define PORT_DLG_ROW2     27    /* answers, down from the box top */
-#define PORT_DLG_SHEET    0x000000B4 /* black @ ~70%: the erase popup's 20% was hard to read over the wallets */
-#define PORT_DLG_PICK     0xFFFFFF60 /* the picked answer: white @ ~38% - a black box vanished on the dark sheet */
-#define PORT_DLG_TEXT     0xEBD879FF
-
-#define PORT_DLG_MAX_ANSWERS 3
-static s32 port_dlg_open;
-static s32 port_dlg_pick;
-static s32 port_dlg_done;          /* 0 = running, 1 = answered, -1 = cancelled */
-static s32 port_dlg_n;             /* answers, drawn left to right in index order */
-static char port_dlg_title[48];
-static const char *port_dlg_answer[PORT_DLG_MAX_ANSWERS];
-static struct rectbbox port_dlg_bound[PORT_DLG_MAX_ANSWERS];
-static f32 port_dlg_cursor_h;      /* hover picks only on MOTION */
-static f32 port_dlg_cursor_v;
-
-/**
- * Any number of answers up to three, left to right (e.g. the "manage config"
- * popup: save / delete / cancel). `def` is the index the
- * pick starts on - the harmless one.
- */
-static void portDlgOpenN(const char *title, const char *const *answers, s32 n, s32 def)
-{
-    s32 i;
-
-    snprintf(port_dlg_title, sizeof(port_dlg_title), "%s", title);
-    port_dlg_n = (n < 1) ? 1 : (n > PORT_DLG_MAX_ANSWERS) ? PORT_DLG_MAX_ANSWERS : n;
-    for (i = 0; i < port_dlg_n; i++)
-    {
-        port_dlg_answer[i] = answers[i];
-    }
-    port_dlg_pick = (def < 0 || def >= port_dlg_n) ? port_dlg_n - 1 : def;
-    port_dlg_done = 0;
-    port_dlg_open = TRUE;
-    port_dlg_cursor_h = cursor_h_pos;
-    port_dlg_cursor_v = cursor_v_pos;
-}
-
-/** The yes / no form: YES sits left as the exit prompt always had it. `def`
- * nonzero starts on yes. */
-static void portDlgOpen(const char *title, const char *yes, const char *no, s32 def)
-{
-    const char *a[2];
-
-    a[0] = (yes != NULL) ? yes : "Yes\n";
-    a[1] = (no != NULL) ? no : "No\n";
-    portDlgOpenN(title, a, 2, def ? 0 : 1);
-}
-
-static s32 portDlgIsOpen(void)
-{
-    return port_dlg_open;
-}
-
-static void portDlgClose(void)
-{
-    port_dlg_open = FALSE;
-    port_dlg_done = 0;
-}
-
-/** 1 = it closed this frame; portDlgSaidYes() says which way. */
-static s32 portDlgTick(void)
-{
-    s32 pick = port_dlg_pick;
-    s32 moved;
-    s32 i;
-
-    if (!port_dlg_open)
-    {
-        return 0;
-    }
-    moved = (cursor_h_pos != port_dlg_cursor_h) || (cursor_v_pos != port_dlg_cursor_v);
-    port_dlg_cursor_h = cursor_h_pos;
-    port_dlg_cursor_v = cursor_v_pos;
-
-    if (joyGetButtonsPressedThisFrame(PLAYER_1, L_JPAD | L_CBUTTONS) != 0)
-    {
-        pick = (pick > 0) ? pick - 1 : 0;
-    }
-    else if (joyGetButtonsPressedThisFrame(PLAYER_1, R_JPAD | R_CBUTTONS) != 0)
-    {
-        pick = (pick < port_dlg_n - 1) ? pick + 1 : port_dlg_n - 1;
-    }
-    for (i = 0; moved && i < port_dlg_n; i++)
-    {
-        if ((port_dlg_bound[i].left <= cursor_h_pos) && (cursor_h_pos <= port_dlg_bound[i].right)
-            && (port_dlg_bound[i].up <= cursor_v_pos) && (cursor_v_pos <= port_dlg_bound[i].down))
-        {
-            pick = i;
-        }
-    }
-    if (pick != port_dlg_pick)
-    {
-        port_dlg_pick = pick;
-        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-    }
-
-    if (joyGetButtonsPressedThisFrame(PLAYER_1, A_BUTTON | Z_TRIG | START_BUTTON) != 0)
-    {
-        port_dlg_done = 1;
-    }
-    else if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON) != 0)
-    {
-        port_dlg_done = -1;
-    }
-    frontUpdateControlStickPosition();
-    if (port_dlg_done != 0)
-    {
-        port_dlg_open = FALSE;
-        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-        return 1;
-    }
-    return 0;
-}
-
-/** 1 = they picked YES (the first answer) and meant it. Cancel is never a yes. */
-static s32 portDlgSaidYes(void)
-{
-    return port_dlg_done > 0 && port_dlg_pick == 0;
-}
-
-/** The answer they picked, by index; -1 = cancelled with B. */
-static s32 portDlgPick(void)
-{
-    return (port_dlg_done > 0) ? port_dlg_pick : -1;
-}
-
-/** The same window with no answers: a title and a dimmer note under it,
- *  drawn while something else owns the input (the rebind capture). */
-static Gfx *portDlgDrawNote(Gfx *DL, const char *title, const char *note)
-{
-    const s32 t = PORT_DLG_T;
-    s32 th = 0, tw = 0, nh = 0, nw = 0;
-    s32 w, l, x, y;
-
-    textMeasure(&th, &tw, (char *) title, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-    textMeasure(&nh, &nw, (char *) note, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-    w = ((tw > nw) ? tw : nw) + (PORT_DLG_PAD * 2);
-    if (w < PORT_DLG_W)
-    {
-        w = PORT_DLG_W;
-    }
-    l = (440 - w) / 2;
-    DL = microcode_constructor_related_to_menus(DL, l, t, l + w, t + PORT_DLG_H, PORT_DLG_SHEET);
-    x = l + (w / 2) - (tw / 2);
-    y = t + 6;
-    DL = textRender(DL, &x, &y, (char *) title, ptrFontZurichBoldChars, ptrFontZurichBold,
-                    PORT_DLG_TEXT, viGetX(), viGetY(), 0, 0);
-    x = l + (w / 2) - (nw / 2);
-    y = t + PORT_DLG_ROW2;
-    DL = textRender(DL, &x, &y, (char *) note, ptrFontZurichBoldChars, ptrFontZurichBold,
-                    0xFFFFFFB0, viGetX(), viGetY(), 0, 0);
-    return DL;
-}
-
-/** Draw it over whatever is underneath, rebuilding the hit boxes as it goes. */
-static Gfx *portDlgDraw(Gfx *DL)
-{
-    const s32 t = PORT_DLG_T;
-    struct point2d textpos;
-    struct point2d textsize;
-    s32 w;
-    s32 l;
-    s32 i;
-
-    /* Measure the question first: the box grows to fit long caller strings and stays centred,
-     * while a short question still gets the exit prompt's exact 140x52 at x 150. */
-    textsize.p[0] = 0;
-    textsize.p[1] = 0;
-    textMeasure(&textsize.p[1], &textsize.p[0], port_dlg_title, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-    w = textsize.p[0] + (PORT_DLG_PAD * 2);
-    if (w < PORT_DLG_W)
-    {
-        w = PORT_DLG_W;
-    }
-    if (port_dlg_n > 2 && w < PORT_DLG_W * 3 / 2)
-    {
-        w = PORT_DLG_W * 3 / 2;   /* three answers need the room */
-    }
-    l = (440 - w) / 2;
-
-    DL = microcode_constructor_related_to_menus(DL, l, t, l + w, t + PORT_DLG_H, PORT_DLG_SHEET);
-
-    textpos.p[1] = l + (w / 2) - (textsize.p[0] / 2);
-    textpos.p[0] = t + 6;
-    DL = textRender(DL, &textpos.p[1], &textpos.p[0], port_dlg_title, ptrFontZurichBoldChars, ptrFontZurichBold,
-            PORT_DLG_TEXT, viGetX(), viGetY(), 0, 0);
-
-    for (i = 0; i < port_dlg_n; i++)
-    {   /* index order, left to right: YES sits left, as the exit prompt has
-         * always had it; a three-way box spreads evenly */
-        char *text = (char *) port_dlg_answer[i];
-        const s32 cx = l + (w * (2 * i + 1)) / (2 * port_dlg_n);
-
-        textsize.p[0] = 0;
-        textsize.p[1] = 0;
-        textMeasure(&textsize.p[1], &textsize.p[0], text, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        textpos.p[1] = cx - (textsize.p[0] / 2);
-        textpos.p[0] = t + PORT_DLG_ROW2;
-
-        port_dlg_bound[i].left = (f32) (textpos.p[1] - 6);
-        port_dlg_bound[i].right = (f32) (textpos.p[1] + textsize.p[0] + 6);
-        port_dlg_bound[i].up = (f32) (textpos.p[0] - 4);
-        port_dlg_bound[i].down = (f32) (textpos.p[0] + textsize.p[1] + 4);
-
-        if (port_dlg_pick == i)
-        {
-            DL = microcode_constructor_related_to_menus(DL, textpos.p[1] - 1, textpos.p[0] - 1,
-                    textsize.p[0] + textpos.p[1] + 3, textsize.p[1] + textpos.p[0], PORT_DLG_PICK);
-            DL = textRender(DL, &textpos.p[1], &textpos.p[0], text, ptrFontZurichBoldChars, ptrFontZurichBold,
-                    -1, viGetX(), viGetY(), 0, 0);
-        }
-        else
-        {
-            DL = textRender(DL, &textpos.p[1], &textpos.p[0], text, ptrFontZurichBoldChars, ptrFontZurichBold,
-                    PORT_DLG_TEXT, viGetX(), viGetY(), 0, 0);
-        }
-    }
-    return DL;
-}
-
-#endif /* !TARGET_N64 */
 
 
 /**
@@ -3507,87 +3125,15 @@ Gfx *constructor_menu05_fileselect(Gfx *DL)
     {
         // The above for loops makes a lot of compiler temp variables on the stack,
         // These need to be declared sometime after the above for loop.
-#ifdef TARGET_N64
         struct coord2d copypos;
         struct coord2d copyhalfsize;
         struct coord2d erasepos;
         struct coord2d erasehalfsize;
-#endif
         struct coord2d selectpos;
         struct coord2d selecthalfsize;
 
         setTextSpacingInverted(0);
 
-#ifndef TARGET_N64
-        { /* four buttons, two rows of two: every icon drawn at PORT_FSBTN_SCALE
-           * of the Copy icon's height (the X is a smaller texture, so it is
-           * scaled to match), its label at the same scale to the right,
-           * centred on its row */
-            static const s32 btn_x[PORT_FSBTN_COUNT] = { PORT_FSBTN_X_LEFT, PORT_FSBTN_X_RIGHT, PORT_FSBTN_X_LEFT, PORT_FSBTN_X_RIGHT };
-            static const s32 btn_y[PORT_FSBTN_COUNT] = { PORT_FSBTN_Y_TOP, PORT_FSBTN_Y_TOP, PORT_FSBTN_Y_BOTTOM, PORT_FSBTN_Y_BOTTOM };
-            static const s32 btn_img[PORT_FSBTN_COUNT] = { IMG_COPY, IMG_DEL, IMG_CHECK, IMG_X };
-            f32 iconhalfh = (f32) (mainfolderimages + IMG_COPY)->height * 0.5f * PORT_FSBTN_SCALE;
-            s32 b;
-
-            for (b = 0; b < PORT_FSBTN_COUNT; b++)
-            {
-                sImageTableEntry *img = mainfolderimages + btn_img[b];
-                struct rectbbox *bound = &port_filesel_btn_bound[b];
-                /* EXTERNAL ICONS: Data/Textures/Base/option.bmp
-                 * and exitgm.bmp replace the borrowed check and X when present
-                 * (port_textures.c, docs/port/external-assets.md). Absent =
-                 * the ROM image, as before. */
-                extern struct sImageTableEntry *portTexExternal(const char *name);
-                sImageTableEntry *ext = (b == PORT_FSBTN_OPTIONS) ? portTexExternal("option")
-                                      : (b == PORT_FSBTN_EXIT)    ? portTexExternal("exitgm") : NULL;
-
-                if (ext != NULL)
-                {
-                    img = ext;
-                }
-                struct coord2d iconpos;
-                struct coord2d iconhalf;
-                char *label;
-
-                switch (b)
-                {
-                case PORT_FSBTN_COPY:    label = langGet(getStringID(LTITLE, TITLE_STR_27_COPY));  break; /* Copy */
-                case PORT_FSBTN_ERASE:   label = langGet(getStringID(LTITLE, TITLE_STR_28_ERASE)); break; /* Erase */
-                case PORT_FSBTN_OPTIONS: label = "Options\n"; break;
-                default:                 label = "Exit Game\n"; break;
-                }
-
-                iconpos.f[0] = (f32) btn_x[b];
-                iconpos.f[1] = (f32) btn_y[b];
-                iconhalf.f[1] = iconhalfh;
-                iconhalf.f[0] = iconhalfh * (f32) img->width / (f32) img->height;
-
-                texSelect(&DL, img, 4, 0, 0);
-                display_image_at_position(&DL, &iconpos.f[0], &iconhalf.f[0], img->width, img->height, 0, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF, (s32) img->level > 0, 0);
-
-                portTextScale(PORT_FSBTN_SCALE);
-                textsize.p[0] = 0;
-                textsize.p[1] = 0;
-                textMeasure(&textsize.p[1], &textsize.p[0], label, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-                textpos.p[1] = (s32) (iconpos.f[0] + iconhalf.f[0]) + PORT_FSBTN_LABEL_GAP;
-                textpos.p[0] = btn_y[b] - (textsize.p[1] / 2);
-
-                /* A BIGGER TARGET THAN THE INK: padded left and right, and half
-                 * the row pitch up and down - so the two rows' boxes meet
-                 * exactly and can never overlap, which a fixed vertical pad
-                 * on 26 px icons 27 px apart would */
-                bound->left = iconpos.f[0] - iconhalf.f[0] - (f32) PORT_FSBTN_HIT_PAD;
-                bound->right = (f32) (textpos.p[1] + textsize.p[0] + PORT_FSBTN_HIT_PAD);
-                bound->up = iconpos.f[1] - (f32) (PORT_FSBTN_Y_BOTTOM - PORT_FSBTN_Y_TOP) * 0.5f;
-                bound->down = iconpos.f[1] + (f32) (PORT_FSBTN_Y_BOTTOM - PORT_FSBTN_Y_TOP) * 0.5f;
-
-                DL = microcode_constructor(DL); /* restore the text setup, not the icon's
-                                                 * combiner */
-                DL = textRender(DL, &textpos.p[1], &textpos.p[0], label, ptrFontZurichBoldChars, ptrFontZurichBold, -1, viGetX(), viGetY(), 0, 0);
-                portTextScale(1.0f);
-            }
-        }
-#else
         langp = langGet(getStringID(LTITLE, TITLE_STR_27_COPY)); /* Copy */
 
         textsize.p[0] = 0;
@@ -3640,7 +3186,6 @@ Gfx *constructor_menu05_fileselect(Gfx *DL)
         folder_option_ERASE_bound.left = (f32) (erasepos.f[0] - erasehalfsize.f[0]);
         folder_option_ERASE_bound.up = (f32) (erasepos.f[1] - erasehalfsize.f[1]);
         folder_option_ERASE_bound.down = (f32) (erasepos.f[1] + erasehalfsize.f[1]);
-#endif
 
         selectpos.f[0] = 110.0f;
         selectpos.f[1] = 285.0f;
@@ -3652,12 +3197,6 @@ Gfx *constructor_menu05_fileselect(Gfx *DL)
         display_image_at_position(&DL, &selectpos.f[0], &selecthalfsize.f[0], (mainfolderimages + IMG_SEL)->width, (mainfolderimages + IMG_SEL)->height, 0, 0, 1, 0xFF, 0xFF, 0xFF, 0xFF, (s32) (mainfolderimages + IMG_SEL)->level > 0, 0);
     }
 
-#ifndef TARGET_N64
-    if (portDlgIsOpen())
-    {
-        DL = portDlgDraw(DL);
-    }
-#endif
 
     if (folder_selected_for_deletion < 0)
     {
@@ -3753,7 +3292,7 @@ void interface_menu06_modesel(void)
     set_item_visibility_in_objinstance(walletinst[0], SW_OHMSS, 1);
     set_item_visibility_in_objinstance(walletinst[0], SW_PHOTOBOND, 1);
     set_item_visibility_in_objinstance(walletinst[0], SW_EYESONLY, 1);
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
     if (portMpEntryIsOpen())
     {   /* MULTIPLAYER's LOCAL / HOST / JOIN pages own the rows (port_mpentry.c) */
         const PortMpEntryResult r = portMpEntryInterface();
@@ -3801,7 +3340,13 @@ void interface_menu06_modesel(void)
         if (joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON))
         {
             sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE_SFX, 0);
-            portMpEntryOpen();
+#ifndef __EMSCRIPTEN__
+            /* the overlay's CONNECTION tab: local split screen, rooms, hosting
+             * (port_overlay.h); its LOCAL comes back through portOverlayTakeMpSetup */
+            portOverlayOpen(PORT_OVERLAY_TAB_CONNECTION, -1);
+#else
+            portMpEntryOpen();   /* the browser has no overlay: LOCAL / HOST / JOIN pages */
+#endif
             frontUpdateControlStickPosition();
             return;
         }
@@ -3940,7 +3485,7 @@ Gfx* constructor_menu06_modesel(Gfx* DL)
     DL = frontSetupMenuBackground(DL);
     DL = microcode_constructor(DL);
 
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
     if (portMpEntryIsOpen())
     {   /* MULTIPLAYER's LOCAL / HOST / JOIN pages (port_mpentry.c) */
         DL = portMpEntryDraw(DL);
@@ -4024,485 +3569,9 @@ Gfx* constructor_menu06_modesel(Gfx* DL)
 
 
 #ifndef TARGET_N64
-//********************************************************************************************************
-//OPTIONS (menu1B) + CREDITS (menu1C) - PORT, docs/port/files-screen-buttons.md
-//
-// The Files screen's OPTIONS button. Drawn like the Files menu (menu06): a
-// folder's paper, three numbered rows at the Files menu's own row coordinates
-// (y 0xDC / 0xFC / 0x11C, cursor bands 243 / 275) and the PREVIOUS tab; the top
-// tab (Rare's START slot) reads CREDITS. The rows open the option sheets
-// (menu1C, below) and the tab opens the Credits sheet. B, right click or
-// PREVIOUS go back a page, returning the cursor to the row / tab that opened
-// it.
-//********************************************************************************************************
-/* CONTROL is a submenu:
- *
- *   CONTROL  -> player 1..4
- *     PLAYER -> input device, rebind controller, everything else
- *       BINDS -> the bind list for that player's device
- *
- * New sheet kinds are appended; the folder maps its rows through
- * port_options_row_kind, so the folder's order is that table's order. */
-enum { PORT_SHEET_GAMEPLAY, PORT_SHEET_CONTROL, PORT_SHEET_DISPLAY, PORT_SHEET_CREDITS,
-       PORT_SHEET_PLAYER, PORT_SHEET_BINDS, PORT_SHEET_VIDEO, PORT_SHEET_AUDIO, PORT_SHEET_GRAPHICS,
-       PORT_SHEET_GENERAL, PORT_SHEET_HUD,
-       PORT_SHEET_MOUSEKB, PORT_SHEET_PAD, PORT_SHEET_CTLGENERAL, PORT_SHEET_PORTOPTS,
-       /* MULTIPLAYER OPTIONS: opened from the MP setup
-        * screen's last row, NOT from the Options folder - portSheetLeave sends
-        * it back there. The settings multiplayer keeps apart from solo. */
-       PORT_SHEET_MPOPTS,
-       /* CLASSIC: which parts Classic Mode applies, opened from VIDEO's middle tab */
-       PORT_SHEET_CLASSIC, PORT_SHEET_COUNT };
-/* The Options folder's rows, top to bottom, at the Files menu's own row
- * coordinates (y 0xDC, pitch 0x20). Each is a submenu:
- *
- *   DISPLAY  -> VIDEO, AUDIO, GRAPHICS
- *   GAMEPLAY -> GENERAL SETTINGS, HUD
- *   CONTROL  -> PLAYER n -> MOUSE AND KEYBOARD or CONTROLLER (whichever the
- *               device is), GENERAL CONTROL OPTIONS
- */
-#define PORT_OPTIONS_ROWS 3
-#define PORT_OPTIONS_ROW_Y0    0xDC
-#define PORT_OPTIONS_ROW_PITCH 0x20
-static const s32 port_options_row_kind[PORT_OPTIONS_ROWS] = {
-    PORT_SHEET_GAMEPLAY, PORT_SHEET_CONTROL, PORT_SHEET_DISPLAY,
-};
-/* Rare's Files menu rows are ALL CAPS ("SELECT MISSION"), so are these */
-/* the DISPLAY sheet is titled AUDIO VISUAL */
-static const char *const port_sheet_title[PORT_SHEET_COUNT] = { "GAMEPLAY\n", "CONTROL\n", "AUDIO VISUAL\n",
-        "CREDITS\n", "PLAYER\n", "REBIND\n", "VIDEO\n", "AUDIO\n", "GRAPHICS\n",
-        "GENERAL SETTINGS\n", "HUD\n",
-        "MOUSE AND KEYBOARD\n", "CONTROLLER\n", "GENERAL CONTROL OPTIONS\n", "PORT OPTIONS\n",
-        "GAMEPLAY OPTIONS\n", "CLASSIC\n" };   /* GAMEPLAY OPTIONS is not drawn: the two-column sheet has no heading */
-static s32 port_options_row_highlighted = -1; /* row under the cursor, -1 = on a tab */
-/* The folder's hubs: GAMEPLAY and AUDIO VISUAL reuse this folder screen to list
- * their pages, numbered; -1 means the folder's own three rows. A page's
- * PREVIOUS / B returns to its hub (portSheetLeave(TRUE) sets
- * port_options_keep_hub across init_menu1B). */
-static s32 port_options_hub = -1;
-static s32 port_options_keep_hub = FALSE;
-static const s32 port_sheet_gameplay_pages[];
-static const s32 port_sheet_display_pages[];
-static s32 portOptionsRowCount(void);
-static s32 portOptionsRowKind(s32 r);
-static s32 port_sheet_kind = PORT_SHEET_CREDITS; /* which placeholder sheet menu1C shows / was asked for */
-/* Where Back goes: a sheet opened from another sheet returns to it, and one
- * opened from the Options folder returns to the folder. The tree is only two
- * deep; the extra slot is cheap insurance. */
-#define PORT_SHEET_DEPTH_MAX 4
-static s32 port_sheet_parent[PORT_SHEET_DEPTH_MAX];
-static s32 port_sheet_depth;
-/* which player the CONTROL branch is editing, 0..3 */
-static s32 port_sheet_player;
-static s32 port_sheet_selected = FALSE;
-
-/* GE_MENU harness: pick the sheet from the word's first two letters (gameplay,
- * general, graphics, hud, control, credits, display, video, audio, mouse, pad,
- * cgeneral, aiming, binds); gameplay and display open the hub pickers, the rest
- * open a page directly. */
-s32 portMenuHarnessSheet(char first, char second)
-{
-    if (first == 'g') port_sheet_kind = (second == 'r') ? PORT_SHEET_GRAPHICS
-                                      : (second == 'e') ? PORT_SHEET_GENERAL : PORT_SHEET_GAMEPLAY;
-    else if (first == 'h') port_sheet_kind = PORT_SHEET_HUD;
-    else if (first == 'd') port_sheet_kind = PORT_SHEET_DISPLAY;
-    else if (first == 'a') port_sheet_kind = PORT_SHEET_AUDIO;   /* the aiming page was removed */
-    else if (first == 'v') port_sheet_kind = PORT_SHEET_VIDEO;
-    else if (first == 'm') port_sheet_kind = PORT_SHEET_MOUSEKB;
-    else if (first == 'c' && second == 'g') port_sheet_kind = PORT_SHEET_CTLGENERAL;   /* GE_MENU=cgeneral */
-    else if (first == 'c' && second == 'l') port_sheet_kind = PORT_SHEET_CLASSIC;      /* GE_MENU=classic */
-    else if (first == 'p' && second == 'a') port_sheet_kind = PORT_SHEET_PAD;
-    else if (first == 'p' && second == 'o') port_sheet_kind = PORT_SHEET_PORTOPTS;   /* GE_MENU=portopts */
-    else if (first == 'p')
-    {   /* GE_MENU=player[1-4]: straight to a player's page, which is two
-         * A presses in and was otherwise unreachable headlessly - the input
-         * mode and control style rows both live there */
-        port_sheet_kind = PORT_SHEET_PLAYER;
-        port_sheet_player = (second >= '1' && second <= '4') ? (second - '1') : 0;
-    }
-    else if (first == 'b') port_sheet_kind = PORT_SHEET_BINDS;   /* GE_MENU=binds: player 1's rebind page */
-    else if (second == 'r') port_sheet_kind = PORT_SHEET_CREDITS;
-    else port_sheet_kind = PORT_SHEET_CONTROL;
-    return port_sheet_kind;
-}
-
-/* the top tab with its own string: frontAddStartTabText's drawing (Rare's
- * START tab slot, STARTTAB_* geometry, tab_start_highlight). CREDITS on
- * the Options folder, OPTIONS on every sheet (where it backs out to the Options
- * folder) */
-/* The Credits sheet's top tab reads "1997" and plays the in-game credits
- * with the cast parade. The Video sheet's middle tab reads "CLASSIC" and opens
- * the CLASSIC sheet; keep a middle tab label under eight letters, since the
- * middle tab is the shortest (drawn with frontAddNextTabText's geometry and our
- * own string). */
-#define PORT_CREDITS_TAB_TEXT "1997\n"
-#define PORT_CLASSIC_TAB_TEXT "CLASSIC\n"
-
-static Gfx *portAddMiddleTabText(Gfx *DL, char *text)
-{
-    s32 v;
-    s32 h;
-    s32 textWidth;
-    s32 textHeight;
-
-    setTextSpacingInverted(TRUE);
-    textHeight = 0;
-    textWidth = 0;
-    //text is sideways so textWidth and textHeight are flipped
-    textMeasure(&textWidth, &textHeight, text, ptrFontBankGothicChars, ptrFontBankGothic, 0);
-    h = TABS_RIGHT_EDGE - (textWidth / 2);
-
-    if (tab_next_highlight)
-    {
-        DL = microcode_constructor_related_to_menus(DL, (h - textWidth) + 1, NEXTTAB_TEXT_TOP, h, NEXTTAB_TEXT_BOTTOM, 50);
-    }
-
-    setTextOrientation(ROT_90CW);
-
-    v = NEXTTAB_TEXT_HALF - (textHeight / 2);
-    DL = textRender(DL, &v, &h, text, ptrFontBankGothicChars, ptrFontBankGothic, 0xFF, viGetY(), viGetX(), 0, 0);
-    setTextOrientation(ROT_NORMAL);
-    setTextSpacingInverted(FALSE);
-    return DL;
-}
-
-/* 1 while the end credits were started from the CREDITS sheet rather than
- * earned: the cast parade then comes back to the sheet, not to a mission list
- * for a folder nobody chose (interface_menu18_displaycast). */
-static s32 port_credits_roll;
-
-/**
- * Play the game's own ending: the credits stage (LEVELID_CUBA) followed by the
- * extended cast parade, exactly as finishing Cradle does. Folder 1 is just a
- * placeholder for the launch; the credits stage writes nothing to a save
- * (boss.c skips it).
- */
-static void portCreditsRoll(void)
-{
-    extern s32 g_portCreditsSkipParade;
-
-    g_portCreditsSkipParade = FALSE;
-    port_credits_roll = TRUE;
-    selected_folder_num = FOLDER1;
-    set_selected_difficulty(DIFFICULTY_AGENT);
-    set_solo_and_ptr_briefing(LEVELID_CUBA);
-    frontChangeMenu(MENU_RUN_STAGE, TRUE);
-}
-
-static Gfx *portAddTopTabText(Gfx *DL, char *text)
-{
-    s32 v;
-    s32 h;
-    s32 textWidth;
-    s32 textHeight;
-
-    setTextSpacingInverted(TRUE);
-    textHeight = 0;
-    textWidth = 0;
-    //text is sideways so textWidth and textHeight are flipped
-    textMeasure(&textWidth, &textHeight, text, ptrFontBankGothicChars, ptrFontBankGothic, 0);
-    v = STARTTAB_TEXT_TOP;
-    h = TABS_RIGHT_EDGE - (textWidth / 2);
-
-    if (tab_start_highlight)
-    {
-        DL = microcode_constructor_related_to_menus(DL, (h - textWidth) + 1, STARTTAB_TEXT_TOP, h, STARTTAB_TEXT_BOTTOM, 50);
-    }
-
-    setTextOrientation(ROT_90CW);
-
-    v = STARTTAB_TEXT_HALF - (textHeight / 2);
-    DL = textRender(DL, &v, &h, text, ptrFontBankGothicChars, ptrFontBankGothic, 0xFF, viGetY(), viGetX(), 0, 0);
-    setTextOrientation(ROT_NORMAL);
-    setTextSpacingInverted(FALSE);
-    return DL;
-}
-
-/* The Port Options page's top tab. "RESET ALL" is longer than the tab labels
- * Rare used, so it falls back to "RESET" if the font measures it past the
- * tab's text area. */
-static char *portResetAllTabText(void)
-{
-    static char *text = NULL;
-
-    if (text == NULL)
-    {
-        s32 textWidth = 0;
-        s32 textHeight = 0;
-
-        setTextSpacingInverted(TRUE);
-        //text is sideways so textHeight is its length along the tab
-        textMeasure(&textWidth, &textHeight, "RESET ALL\n", ptrFontBankGothicChars, ptrFontBankGothic, 0);
-        setTextSpacingInverted(FALSE);
-        text = (textHeight <= STARTTAB_TEXT_BOTTOM - STARTTAB_TEXT_TOP) ? "RESET ALL\n" : "RESET\n";
-    }
-    return text;
-}
-
-void init_menu1B_portoptions(void)
-{
-    tab_next_selected = FALSE;
-    tab_prev_selected = FALSE;
-    tab_prev_highlight = FALSE;
-    tab_start_highlight = FALSE;
-    port_options_row_highlighted = -1;
-    if (!port_options_keep_hub)
-    {
-        port_options_hub = -1;
-    }
-    port_options_keep_hub = FALSE;
-    port_sheet_selected = FALSE;
-    load_walletbond();
-    fileUpdateBondInCurrentFolder();
-}
-
-void update_menu1B_portoptions(void)
-{
-    return;
-}
-
-void interface_menu1B_portoptions(void)
-{
-    viSetFovY(FOV_Y_F);
-    viSetAspect(ASPECT_RATIO_SD);
-    viSetZRange(100.0f, 10000.0f);
-    viSetUseZBuf(FALSE);
-
-    /* the Multiplayer folder's background, shared with the Options menu:
-     * interface_menu0E_mpoptions' four switches, no Bond photo */
-    disable_all_switches(walletinst[0]);
-    set_item_visibility_in_objinstance(walletinst[0], SW_TABS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_PAPER, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_OHMSS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_CONFIDENTIAL2, 1);
-    tab_prev_highlight = FALSE;
-    tab_start_highlight = FALSE;
-    port_options_row_highlighted = -1;
-
-    if (frontCheckCursorOnPreviousTab())
-    {
-        tab_prev_highlight = TRUE;
-        if (joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON))
-        {
-            tab_prev_selected = TRUE;
-            sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, 0);
-        }
-    }
-    else if (frontCheckCursorOnStartTab())
-    {   /* the top tab: CREDITS */
-        tab_start_highlight = TRUE;
-        if (joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON))
-        {
-            port_sheet_kind = PORT_SHEET_CREDITS;
-            port_sheet_selected = TRUE;
-            sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE_SFX, 0);
-        }
-    }
-    else
-    {   /* one cursor band per row, each starting where the row's highlight
-         * box does (y - 2), so the band and the box are the same shape. Above
-         * the first row still means the first, as the Files menu has it. */
-        s32 r;
-
-        port_options_row_highlighted = 0;
-        for (r = 1; r < portOptionsRowCount(); r++)
-        {
-            if ((f32) (PORT_OPTIONS_ROW_Y0 + r * PORT_OPTIONS_ROW_PITCH - 2) <= cursor_v_pos)
-            {
-                port_options_row_highlighted = r;
-            }
-        }
-        if (joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON))
-        {
-            const s32 kind = portOptionsRowKind(port_options_row_highlighted);
-
-            if (port_options_hub < 0 && (kind == PORT_SHEET_GAMEPLAY || kind == PORT_SHEET_DISPLAY))
-            {   /* a hub: the same screen, its pages numbered */
-                port_options_hub = kind;
-                if (frontCursorSnapAllowed())
-                {
-                    cursor_h_pos = 126.0f;
-                    cursor_v_pos = (f32) (PORT_OPTIONS_ROW_Y0 + 6);
-                }
-            }
-            else
-            {
-                port_sheet_kind = kind;
-                port_sheet_selected = TRUE;
-            }
-            sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE_SFX, 0);
-        }
-    }
-
-    if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON))
-    {
-        tab_prev_selected = TRUE;
-        sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, 0);
-    }
-    frontUpdateControlStickPosition();
-
-    if (port_sheet_selected)
-    {
-        frontChangeMenu(MENU_PORT_SHEET, FALSE);
-        return;
-    }
-    if (tab_prev_selected && port_options_hub >= 0)
-    {   /* out of a hub: back to the folder's rows, onto the hub's own */
-        s32 r;
-
-        for (r = 0; r < PORT_OPTIONS_ROWS && port_options_row_kind[r] != port_options_hub; r++)
-        {
-        }
-        port_options_hub = -1;
-        tab_prev_selected = FALSE;
-        if (r < PORT_OPTIONS_ROWS && frontCursorSnapAllowed())
-        {
-            cursor_h_pos = 126.0f;
-            cursor_v_pos = (f32) (PORT_OPTIONS_ROW_Y0 + r * PORT_OPTIONS_ROW_PITCH + 6);
-        }
-        return;
-    }
-    if (tab_prev_selected)
-    {
-        frontChangeMenu(MENU_FILE_SELECT, FALSE);
-    }
-}
-
-Gfx *constructor_menu1B_portoptions(Gfx *DL)
-{
-    char *textstring;
-    char number[4];
-    s32 i;
-    s32 x;
-    s32 y;
-    s32 y2;
-    s32 x2;
-
-    DL = viSetFillColor(DL,0,0,0);
-    DL = viFillScreen(DL);
-    DL = frontSetupMenuBackground(DL);
-    DL = microcode_constructor(DL);
-
-    for (i = 0; i < portOptionsRowCount(); i++)
-    {   /* row i starts at the Files menu's first row (y 0xDC); band y-2 .. y+14 */
-        s32 row_y = PORT_OPTIONS_ROW_Y0 + (i * PORT_OPTIONS_ROW_PITCH);
-
-        sprintf(number, "%d.\n", i + 1);
-        x = 0x96;
-        y = row_y;
-        DL = frontPrintText(DL, &x, &y, number, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-
-        textstring = (char *) port_sheet_title[portOptionsRowKind(i)];
-        textMeasure(&x2, &y2, textstring, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-
-        x = 0xAA;
-        y = row_y;
-        if (port_options_row_highlighted == i)
-        {
-            DL = microcode_constructor_related_to_menus(DL, 0x94, row_y - 2, y2 + 0xAF, row_y + 14, 0x32);
-        }
-        DL = frontPrintText(DL, &x, &y, textstring, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-    }
-
-    DL = portAddTopTabText(DL, "CREDITS\n");
-    DL = frontAddPreviousTabText(DL);
-    DL = frontDrawCursor(DL);
-    return DL;
-}
-
-//---- OPTION SHEETS (menu1C): the cheat page's sheet (TABS + BLANK + CLASSIFIED) ----
-//
-// port_sheet_kind picks the page. Option pages are driven by the port_options.c
-// table (docs/port/ini-options-placement.md says which key went where).
-//
-// Layout: label at x 0x37, value at x 0xBE, first row at y 0x35, Rare's own
-// cheat-page pitch (0x14) and thirteen rows a page (tighter spacing read as
-// cramped). A page that would run past Rare's last line (y 293: thirteen rows
-// plus APPLY) closes its pitch up instead. Longer pages turn over: NEXT (Rare's middle tab) goes a page on,
-// PREVIOUS a page back, and PREVIOUS (or B) on the first page returns to the
-// Options folder.
-//
-// Input: the cursor picks a row; A toggles a two-value row, steps a number, or
-// opens the drop-down list for a row with more values; D-pad / C left-right and
-// the wheel step any row. The list is the watch's drop-down redrawn for the
-// paper: it hangs off the value column, shows as many entries as the sheet is
-// tall (thirteen lines) and scrolls beyond that. Hovering highlights an entry,
-// A picks, B closes without picking; it opens and closes with the watch's CRT
-// switch-on animation, advanced on the 60 Hz menu field.
-//
-// DISPLAY has deferred rows: a pick only changes what the row shows (in red)
-// until APPLY CHANGES is pressed. That row is pinned to the bottom slot of
-// every DISPLAY page; turning a page keeps a pending pick, but leaving the
-// sheet discards it, so nobody is stranded in a mode the monitor can't show.
-
-#define PORT_SHEET_LABEL_X    0x37
-#define PORT_SHEET_VALUE_X    0xBE
-#define PORT_SHEET_TITLE_Y    0x21
-#define PORT_SHEET_ROW_Y0     0x35
-#define PORT_SHEET_ROW_PITCH  0x14  /* Rare's cheat page */
-#define PORT_SHEET_PAGE_ROWS  13    /* Rare's cheat page shows twelve; VIDEO needs thirteen */
-/* Two-column sheets (Gameplay Options) have no APPLY row and no heading,
- * so each column also uses the heading's and APPLY's lines: 14 rows. */
-#define PORT_SHEET_TWOCOL_ROWS 14
-#define PORT_SHEET_TWOCOL_Y0   (PORT_SHEET_ROW_Y0 - PORT_SHEET_ROW_PITCH)
-#define PORT_SHEET_APPLY_SLOT 13    /* the pinned APPLY CHANGES row, after the page's rows */
-#define PORT_SHEET_SLOTS      14    /* slots 0..12 are rows, 13 is APPLY */
-#define PORT_SHEET_LAST_Y     (PORT_SHEET_ROW_Y0 + 12 * PORT_SHEET_ROW_PITCH)   /* 293: Rare's last line; no row goes lower */
-#define PORT_SHEET_LIST_LINES 13    /* a drop-down list's window: the slot lines from the first row to y 293 */
-#define PORT_SHEET_ROWS_MAX   80  /* the CONTROL page carries the whole bind list */
-#define PORT_SHEET_LIST_MAX   32    /* a row with more values than this steps instead of listing (mouse sensitivity: 100) */
-#define PORT_SHEET_LIST_PAD   4
-#define PORT_SHEET_COL_PENDING 0xA00000FF /* a picked-but-not-applied value, and APPLY while one waits */
-#define PORT_SHEET_COL_DIM     0x70       /* an unavailable row */
-#define PORT_SHEET_COL_LIST_EDGE 0x000000C0
-#define PORT_SHEET_COL_LIST_BG   0xEDE4C4FF /* opaque paper, so the rows under the list do not show through */
-#define PORT_SHEET_COL_LIST_LIVE 0x00000032 /* the value in use: the folder's own highlight band */
-#define PORT_SHEET_COL_LIST_HOT  0x000000A0 /* the entry under the cursor: white text on a dark band */
-#define PORT_SHEET_ANIM_W 0.30f
-#define PORT_SHEET_ANIM_H 0.22f
-/* SETTING HELP ([display] setting_help): the highlighted row's line from
- * port_option_help.c, in the drop-down list's panel along the sheet's foot.
- * Two lines of the sheet's font, else three of the watch's small font. */
-#define PORT_SHEET_HELP_X0     (PORT_SHEET_LABEL_X - PORT_SHEET_LIST_PAD - 1)
-#define PORT_SHEET_HELP_X1     0x178   /* clear of the tabs (390) */
-#define PORT_SHEET_HELP_Y0     0x124   /* rows on a page must end above this */
-#define PORT_SHEET_HELP_Y1     0x147   /* the frontend picture ends at 330 */
-#define PORT_SHEET_HELP_LINES  2
-#define PORT_SHEET_HELP_PITCH  14
-#define PORT_SHEET_HELP_SMALL_LINES 3
-#define PORT_SHEET_HELP_SMALL_PITCH 10
-#define PORT_SHEET_HELP_PITCH_MIN 16   /* rows never closer than this to make room */
-
-extern s32 portOptFind(const char *key);
-extern const char *portOptKey(s32 i);
-extern s32 portOptIsToggle(s32 i);
-extern const char *portOptLabel(s32 i);
-extern const char *portOptValueText(s32 i);
-extern s32 portOptValueCount(s32 i);
-extern const char *portOptValueTextAt(s32 i, s32 idx);
-extern s32 portOptValueIndex(s32 i);
-extern s32 portOptValueIndexNear(s32 i, s32 dir);
-extern s32 portOptGet(s32 i);
-extern s32 portOptSetValue(s32 i, s32 v);
-extern s32 portOptSetIndex(s32 i, s32 idx);
-extern void portOptStep(s32 i, s32 dir);
-extern s32 portOptIsRanged(s32 i);
-extern void portOptSaveHold(s32 on);
-extern s32 portOptAvailable(s32 i);
-extern s32 portVideoResCount(void);
-extern s32 portVideoResGet(s32 i, s32 *w, s32 *h);
-extern s32 portVideoResCurrent(void);
-extern s32 portVideoResLocked(void);
-extern s32 portVideoResApply(s32 i);
-extern f32 portTickDelta;              /* frametiming.c: this tick's true field delta (0.5 at tickhz 120) */
-s32 portMenuLookActive(void);          /* below: the look stick is quick-scrolling an open list */
-s32 portMenuLookSteps(void);
-#ifdef GE_VIDEO
-extern s32 portMouseWheelSteps(void);
-#else
-#define portMouseWheelSteps() 0
-#endif
-
+/* a settings row: an option key (port_options.c), or another kind of row.
+ * `label` overrides the option table's own row text (NULL = the table's);
+ * `page` is what a SHROW_GOSHEET row opens; the other kinds leave it 0. */
 enum { SHROW_OPT, SHROW_RES, SHROW_XHAIR, SHROW_LAYOUT, SHROW_SAVELAYOUT, SHROW_DELLAYOUT,
        SHROW_MANAGELAYOUT, /* save / delete / cancel popup */
        SHROW_BINDDEV, SHROW_BINDMODE, SHROW_CTRLSTYLE, SHROW_BIND, SHROW_PLAYERPICK,
@@ -4510,52 +3579,38 @@ enum { SHROW_OPT, SHROW_RES, SHROW_XHAIR, SHROW_LAYOUT, SHROW_SAVELAYOUT, SHROW_
        SHROW_DEVNAME, /* the device's name, on the line under Input Device - text, takes no input */
        SHROW_RESETBINDS, /* the rebind page's Reset to Default */
        SHROW_COLBREAK /* two-column sheets: the rows after it start the right column (no row of its own) */ };
+struct PortSheetRow { s32 kind; const char *key; const char *label; s32 page; };
 
-/* Rebinding from the Options menu, so a player can fix their bindings before
- * starting a mission (the watch was the only bind screen). Everything
- * underneath is shared with the watch (port_watchpages.c); only the arm state
- * is separate, since the two screens are never up at once. */
-extern s32         portBindCount(s32 dev);
-extern const char *portBindLabel(s32 dev, s32 i);
-extern const char *portBindValueText(s32 dev, s32 i);
-extern s32         portBindModeIsN64(s32 dev);
-extern s32         portBindModeCanN64(s32 dev);
-extern void        portBindModeToggle(s32 dev);
-extern s32         portBindCaptureBegin(s32 dev, s32 i);
-extern s32         portBindCaptureActive(void);
-extern s32         portBindCapturingRow(s32 i);
-extern s32         portBindCaptureTick(void);
-extern void        portBindCaptureCancel(void);
-extern s32         portBindUnbind(s32 dev, s32 i);
-extern const char *portInputDeviceLabel(s32 dev);
-extern s32         portInputDeviceIniKey(s32 dev, const char *name, char *buf, s32 len);
-extern int         strncmp(const char *str1, const char *str2, size_t n); /* src/str.h */
+/* MULTIPLAYER OPTIONS: settings kept separate from single player; every key is
+ * multiplayer's own copy (mp_*, video.c), and the solo keys of the same name
+ * are never read with two or more players. The overlay's GAME tab lists them
+ * (portMpOvDescribe) and the match settings text carries them. */
+static const struct PortSheetRow port_sheet_rows_mpopts[] = {
+    { SHROW_OPT, "mp_sight_on_screen" }, { SHROW_OPT, "mp_no_auto_aim" }, { SHROW_OPT, "mp_aim_lock" },
+    /* each player's name in the corner of their own viewport (gunfire.c) */
+    { SHROW_OPT, "mp_show_names" },
+    /* multiplayer's own copies of two solo options */
+    { SHROW_OPT, "mp_always_crosshair" }, { SHROW_OPT, "mp_fix_shootthrough" },
+    /* match rules */
+    { SHROW_OPT, "mp_spawn_weapon" }, { SHROW_OPT, "mp_random_spawns" }, { SHROW_OPT, "mp_head_roll" },
+    { SHROW_OPT, "mp_unlimited_explosions" }, { SHROW_OPT, "mp_ltk_health" }, { SHROW_OPT, "mp_no_armor" },
+    /* MP's own HUD Layout (the watch's "hud" row is solo's) */
+    { SHROW_OPT, "mp_hud_wide" },
+    /* a centred 4:3 with black side bars, any window (video.c portPillarboxFrame) */
+    { SHROW_OPT, "mp_pillarbox" },
+    /* ...and its own cheats, unlocked from the start, never solo (lv.c), after
+     * the break */
+    { SHROW_COLBREAK, NULL },
+    /* team damage heads the cheats */
+    { SHROW_OPT, "mp_friendly_fire" },
+    { SHROW_OPT, "mp_invisibility" }, { SHROW_OPT, "mp_dk_mode" }, { SHROW_OPT, "mp_tiny_players" },
+    { SHROW_OPT, "mp_paintball" }, { SHROW_OPT, "mp_no_radar" }, { SHROW_OPT, "mp_turbo_mode" },
+    { SHROW_OPT, "mp_unlimited_ammo" },   /* MP-only unlimited ammo */
+};
+#endif
 
-/* Which device each player is being set up with (0 = keyboard and mouse), kept
- * per player so one player's pages never edit another's bindings. Seeded player
- * N -> device N where that device exists, and changed from the page's own
- * input-device row. */
-static s32 port_sheet_bind_dev_p[4];
-#define port_sheet_bind_dev (port_sheet_bind_dev_p[port_sheet_player])
-/* 60Hz FIELDS of held B that unbind a row - g_GlobalTimerDelta is in fields,
- * not ticks, so this is about half a second however fast the game runs */
-#define PORT_SHEET_UNBIND_FIELDS 30
 
-/* The pad layout rows on the CONTROL sheet, front end for input_pc.c's layout
- * presets (docs/port/input-and-display.md). They act on the page's own device,
- * never a hard-coded player 1, and are hidden for device 0 (the keyboard has no
- * layout). */
-#define PORT_SHEET_LAYOUT_DEV port_sheet_bind_dev
-extern s32 portInputLayoutCount(void);
-extern const char *portInputLayoutName(s32 i);
-extern s32 portInputLayoutIsUser(s32 i);
-extern s32 portInputLayoutApply(s32 dev, s32 i);
-extern s32 portInputLayoutSaveCurrent(s32 dev, const char *name);
-extern const char *portInputLayoutActive(s32 dev);
-extern const char *portInputLayoutShown(s32 dev);   /* input_pc.c: picked, else the seeded one */
-extern s32 portInputLayoutDelete(s32 i);
-extern s32 portInputDeviceCount(void);
-
+#ifndef TARGET_N64
 /* Crosshair colour: gemp.ini crosshair_color is a string ("default" or RRGGBB),
  * so it gets its own row kind rather than a port_options.c entry; -1 is Rare's
  * red. There is no separate "red" entry, because tinting the sprite red
@@ -4626,3564 +3681,8 @@ void portXhairApply(s32 i)
         portVideoIniSetKey("crosshair_color", hex);
     }
 }
-extern void portInputDeviceStyleSet(s32 dev, s32 style);
-/* `label` overrides the option table's own row text on this sheet only - the
- * watch shares that table and keeps its wording (NULL = the table's).
- * `page` is what a SHROW_GOSHEET row opens; the other kinds leave it 0. */
-struct PortSheetRow { s32 kind; const char *key; const char *label; s32 page; };
-
-/* which keys live on which page - docs/port/ini-options-placement.md */
-
-/* GAMEPLAY's two pages. Six rows (look up/down, auto-aim, aim control, look
- * ahead, sight on screen, ammo on screen) are Rare's per-save options, made
- * global gemp.ini keys (video.c s_CfgPlayerOpt) laid over the save by options.c
- * portPlayerOptsApply, since this folder is reached before any save is picked. */
-static const struct PortSheetRow port_sheet_rows_general[] = {
-    /* GENERAL SETTINGS = the watch's own rows, minus the ones the CONTROL and
-     * DISPLAY menus already carry. Sight and ammo on
-     * screen are on HUD. */
-    { SHROW_OPT, "look_updown" }, { SHROW_OPT, "auto_aim" }, { SHROW_OPT, "aim_control" },
-    { SHROW_OPT, "look_ahead" },
-    /* the view's three, moved here from HUD */
-    { SHROW_OPT, "aim_lock" }, { SHROW_OPT, "scope_steady" }, { SHROW_OPT, "head_roll" },
-};
-/* PORT OPTIONS: the port's own gameplay switches. p1 ends
- * match is ini-only (default on); play as ssf character is ini-only. */
-static const struct PortSheetRow port_sheet_rows_portopts[] = {
-    { SHROW_OPT, "unlock_all" },   /* first */
-    { SHROW_OPT, "fix_shootthrough" }, { SHROW_OPT, "distance_fading" },
-    { SHROW_OPT, "true_enemy_rockets" },
-    { SHROW_OPT, "unlimited_explosions" },   /* default ON */
-    { SHROW_OPT, "watch_static" },           /* the watch's fuzz, default ON (vanilla) */
-    { SHROW_OPT, "fast_pause" },             /* the watch at Rare's top speed, default OFF */
-    { SHROW_OPT, "mouse_auto_aim" },         /* off: no Auto-Aim on the mouse, above every other Auto-Aim setting */
-    { SHROW_OPT, "high_lod", "High Detail Models\n" },   /* moved from GRAPHICS */
-    { SHROW_OPT, "random_blood" },    /* off: no random blood colours. Needs Paintball Cheat*/
-    { SHROW_OPT, "setting_help" },   /* the help box under the folder sheets, default ON */
-};
-static const struct PortSheetRow port_sheet_rows_hud[] = {
-    { SHROW_OPT, "sight_on_screen" }, { SHROW_OPT, "always_crosshair" },
-    { SHROW_XHAIR, NULL },   /* under Always Crosshair */
-    { SHROW_OPT, "ammo_on_screen" }, { SHROW_OPT, "mission_timer" },
-    /* center mission timer goes here - no such option exists yet */
-    { SHROW_OPT, "pause_pillars" },
-    /* aim lock, stamina sway and steady scope moved to General Settings */
-    /* the watch's last two (the HUD and Health options), here too */
-    { SHROW_OPT, "hud_wide" }, { SHROW_OPT, "health_wide" },
-    { SHROW_OPT, "hud_scale" },   /* the HUD on a 640x480 canvas */
-    { SHROW_OPT, "show_fps" },   /* the corner counter (bondview2.c portDrawFpsCounter) */
-    { SHROW_OPT, "armor_hud" },   /* the arcs on a body armour pickup */
-};
-/* MULTIPLAYER OPTIONS: settings kept separate from single player; every key is
- * multiplayer's own copy (mp_*, video.c), and the solo keys of the same name
- * are never read with two or more players (the first two split Rare's four-way
- * "Aim" row). */
-static const struct PortSheetRow port_sheet_rows_mpopts[] = {
-    { SHROW_OPT, "mp_sight_on_screen" }, { SHROW_OPT, "mp_no_auto_aim" }, { SHROW_OPT, "mp_aim_lock" },
-    /* each player's name in the corner of their own viewport (gunfire.c) */
-    { SHROW_OPT, "mp_show_names" },
-    /* multiplayer's own copies of two solo options */
-    { SHROW_OPT, "mp_always_crosshair" }, { SHROW_OPT, "mp_fix_shootthrough" },
-    /* match rules */
-    { SHROW_OPT, "mp_spawn_weapon" }, { SHROW_OPT, "mp_random_spawns" }, { SHROW_OPT, "mp_head_roll" },
-    { SHROW_OPT, "mp_unlimited_explosions" }, { SHROW_OPT, "mp_ltk_health" }, { SHROW_OPT, "mp_no_armor" },
-    /* MP's own HUD Layout (the watch's "hud" row is solo's) */
-    { SHROW_OPT, "mp_hud_wide" },
-    /* a centred 4:3 with black side bars, any window (video.c portPillarboxFrame) */
-    { SHROW_OPT, "mp_pillarbox" },
-    /* ...and its own cheats, unlocked from the start, never solo (lv.c), in
-     * the RIGHT column */
-    { SHROW_COLBREAK, NULL },
-    /* the left column is full: team damage heads the right one */
-    { SHROW_OPT, "mp_friendly_fire" },
-    { SHROW_OPT, "mp_invisibility" }, { SHROW_OPT, "mp_dk_mode" }, { SHROW_OPT, "mp_tiny_players" },
-    { SHROW_OPT, "mp_paintball" }, { SHROW_OPT, "mp_no_radar" }, { SHROW_OPT, "mp_turbo_mode" },
-    { SHROW_OPT, "mp_unlimited_ammo" },   /* MP-only unlimited ammo */
-};
-/* THE PLAYER PAGE: input device and rebind first, then
- * everything else. The bind list itself is a page further in. */
-static const struct PortSheetRow port_sheet_rows_player[] = {
-    /* The player's pages: device, rebind page, then that device's own page
-     * (Mouse and Keyboard for device 0, Controller for a pad). Input mode,
-     * control style and layout rows live on the rebind page. */
-    { SHROW_BINDDEV, NULL },
-    /* the input device name on its own line below "Input", truncated to fit */
-    { SHROW_DEVNAME, NULL },
-    { SHROW_GOBINDS, NULL },
-    { SHROW_GOSHEET, NULL, NULL, PORT_SHEET_MOUSEKB },
-    { SHROW_GOSHEET, NULL, NULL, PORT_SHEET_PAD },
-    { SHROW_GOSHEET, NULL, NULL, PORT_SHEET_CTLGENERAL },
-};
-/* The player's control pages; a row may appear on two pages (the sensitivities
- * repeat on AIMING), and it is the same option either way. There is no
- * "controller sensitivity x / y": Look-stick rates are constants in bondview2.c
- * (PORT_PADLOOK_YAW_DEG_PER_SEC), and stick_scale is a Move-stick multiplier. */
-static const struct PortSheetRow port_sheet_rows_mousekb[] = {
-    /* mouse_mode retired (direct only) */
-    { SHROW_OPT, "mouse" }, { SHROW_OPT, "smart_mouse_lock" },
-    /* a deliberate gap here */
-    { SHROW_OPT, "mouse_sens_x" }, { SHROW_OPT, "mouse_sens_y" }, { SHROW_OPT, "mouse_sens_aim" },
-    /* not on his list; it is the keyboard-and-mouse's relationship to the
-     * pad, so it waits here */
-    { SHROW_OPT, "p1_hybrid" },
-    /* aim inversion: General Settings' own look_updown row, here too (murkantor/Project-Midas#35) */
-    { SHROW_OPT, "look_updown" },
-};
-static const struct PortSheetRow port_sheet_rows_pad[] = {
-    /* twin_stick and right_stick_c removed - see port_options.c */
-    { SHROW_OPT, "deadzone" }, { SHROW_OPT, "deadzone_look" },
-    { SHROW_OPT, "trigger_threshold" },
-    /* controller sensitivity x, controller sensitivity y go here */
-    /* not on his list: the rest of the old pad rows */
-    { SHROW_OPT, "stick_scale" }, { SHROW_OPT, "rumble" },
-    { SHROW_OPT, "pad1_gadget_switch" },   /* swap sticks: ini-only */
-    { SHROW_OPT, "pad1_lr_classic" },      /* L+R held = Classic Mode (N64 pads) */
-    { SHROW_OPT, "smart_mouse_lock" },     /* every device's page: the pointer is
-                                            * released outside missions whatever you
-                                            * play with */
-};
-static const struct PortSheetRow port_sheet_rows_ctlgeneral[] = {
-    { SHROW_OPT, "detonate_use_reload" },   /* always_walk removed (Walk is a bind) */
-    { SHROW_OPT, "shoot_next_prev" },
-    { SHROW_OPT, "no_aim_crouch" },          /* aim + down does not crouch (bondview2.c) */
-    { SHROW_OPT, "background_input" },       /* pads work while the window is unfocused */
-};
-/* AIMING page removed: every row on it was a repeat of the
- * Mouse and Keyboard or Controller page. */
-/* THE TWO PICKERS: each folder row that is a submenu, and its pages top to
- * bottom. A SHROW_GOSHEET row carries the page it opens in port_sheet_row_bind. */
-static const s32 port_sheet_gameplay_pages[] = { PORT_SHEET_GENERAL, PORT_SHEET_HUD, PORT_SHEET_PORTOPTS };
-static const s32 port_sheet_display_pages[] = { PORT_SHEET_VIDEO, PORT_SHEET_AUDIO };   /* GRAPHICS is empty */
-
-/** The Options folder screen's rows: its own three, or a hub's pages. */
-static s32 portOptionsRowCount(void)
-{
-    if (port_options_hub == PORT_SHEET_GAMEPLAY)
-    {
-        return (s32) (sizeof(port_sheet_gameplay_pages) / sizeof(port_sheet_gameplay_pages[0]));
-    }
-    if (port_options_hub == PORT_SHEET_DISPLAY)
-    {
-        return (s32) (sizeof(port_sheet_display_pages) / sizeof(port_sheet_display_pages[0]));
-    }
-    return PORT_OPTIONS_ROWS;
-}
-
-static s32 portOptionsRowKind(s32 r)
-{
-    if (port_options_hub == PORT_SHEET_GAMEPLAY)
-    {
-        return port_sheet_gameplay_pages[r];
-    }
-    if (port_options_hub == PORT_SHEET_DISPLAY)
-    {
-        return port_sheet_display_pages[r];
-    }
-    return port_options_row_kind[r];
-}
-
-/** A picker row's text: the page's name in the sheets' lowercase. */
-static const char *portSheetPageLabel(s32 kind)
-{
-    switch (kind)
-    {
-        case PORT_SHEET_GENERAL:  return "General Settings\n";
-        case PORT_SHEET_HUD:      return "HUD\n";
-        case PORT_SHEET_PORTOPTS: return "Port Options\n";
-        case PORT_SHEET_VIDEO:    return "Video\n";
-        case PORT_SHEET_AUDIO:    return "Audio\n";
-        case PORT_SHEET_GRAPHICS: return "Graphics\n";
-        case PORT_SHEET_MOUSEKB:    return "Mouse and Keyboard\n";
-        case PORT_SHEET_PAD:        return "Controller\n";
-        case PORT_SHEET_CTLGENERAL: return "General Control Options\n";
-    }
-    return "?\n";
-}
-
-/* VIDEO / AUDIO / GRAPHICS rows. Requested rows with no option behind them yet
- * (folder music, MP death music, crosshair style / sway, explosion shake) are
- * left out rather than added as dead rows, and go in at the marked positions
- * once they exist. */
-static const struct PortSheetRow port_sheet_rows_video[] = {
-    /* the whole sheet is DEFERRED to APPLY CHANGES (portSheetDeferred).
-     * widescreen, msaa, classic mode (n64_aa), mipmaps and 2d filtering moved
-     * here from GRAPHICS. */
-    { SHROW_OPT, "fullscreen" }, { SHROW_RES, NULL }, { SHROW_OPT, "vsync" },
-    { SHROW_OPT, "widescreen" },
-    /* CLASSIC MODE SITS OVER WHAT IT FORCES: every row below
-     * it is one of port_options.c's classic keys, greyed while it is on
-     * (portSheetRowDisabled). A row that classic mode does not own goes ABOVE. */
-    { SHROW_OPT, "n64_aa", "Classic Mode\n" },
-    /* FIELD OF VIEW above 3D resolution. Not a classic key, so Classic
-     * Mode leaves it live (portSheetRowDisabled goes by key) */
-    { SHROW_OPT, "hfov_wide" },
-    { SHROW_OPT, "weapon_fov" },   /* beside Field of View; not a classic key */
-    { SHROW_OPT, "low_res" },
-    { SHROW_OPT, "filtering" }, { SHROW_OPT, "anisotropy" }, { SHROW_OPT, "msaa" },
-    { SHROW_OPT, "filter_2d" },   /* no Mipmaps row: part of Classic Mode */
-    { SHROW_OPT, "maxfps" },   /* show_fps: on HUD */
-};
-/* CLASSIC: one On/Off per part of Classic Mode, live (not deferred). A part
- * switched off is left at the player's own setting while Classic Mode is on,
- * and its VIDEO row stays editable (port_options.c portClassicOwns). */
-static const struct PortSheetRow port_sheet_rows_classic[] = {
-    { SHROW_OPT, "classic_res" }, { SHROW_OPT, "classic_filter" }, { SHROW_OPT, "classic_aniso" },
-    { SHROW_OPT, "classic_pacing" }, { SHROW_OPT, "classic_msaa" }, { SHROW_OPT, "classic_mipmaps" },
-    { SHROW_OPT, "classic_filter2d" }, { SHROW_OPT, "classic_pillars" }, { SHROW_OPT, "classic_hitches" },
-    { SHROW_OPT, "classic_n64aa" }, { SHROW_OPT, "classic_composite" },
-};
-static const struct PortSheetRow port_sheet_rows_audio[] = {
-    { SHROW_OPT, "music_volume", "Music\n" },
-    /* folder music goes here */
-    { SHROW_OPT, "sfx_volume", "FX\n" },
-    /* disable mp death music goes here */
-    /* not one of the requested rows, but it is audio, so it lives here */
-    { SHROW_OPT, "stereo_pan" },
-    { SHROW_OPT, "mute_unfocused" },   /* silence while the window has no focus */
-};
-static const struct PortSheetRow port_sheet_rows_graphics[] = {
-    /* EMPTY: FOV went to VIDEO, High Detail Models to PORT
-     * OPTIONS; the page is off AUDIO VISUAL's list until it has rows */
-    /* swap crosshair style, crosshair sway, explosion shake go here (gun fov is on VIDEO, beside FOV) */
-    /* shadow_alpha: ini-only */
-};
-
-static s32 port_sheet_rows;                          /* rows on the current sheet (0 = a placeholder page) */
-static s32 port_sheet_row_kind[PORT_SHEET_ROWS_MAX];
-static s32 port_sheet_row_opt[PORT_SHEET_ROWS_MAX];  /* port_options.c index, -1 for RES */
-static const char *port_sheet_row_label[PORT_SHEET_ROWS_MAX]; /* this sheet's own wording, NULL = the table's */
-static s32 port_sheet_has_apply;                     /* DISPLAY: the pinned APPLY CHANGES slot */
-static s32 port_sheet_page;                          /* 0-based */
-static s32 port_sheet_pages;
-static s32 port_sheet_highlighted = -1;              /* the SLOT under the cursor, -1 = none */
-static s32 port_sheet_opt_fullscreen = -1;           /* the display-mode row's option index */
-static s32 portSheetResLocked(void);   /* below: the Resolution lock as the sheet shows the mode */
-/* Every row on the Video sheet is deferred: a pick is stored per row as an
- * index into its value list, drawn red, and applied by APPLY CHANGES (-1 = no
- * pick). */
-static s32 port_sheet_pending[PORT_SHEET_ROWS_MAX];
-/* resolution candidate, kept as a SIZE: video.c rebuilds its list when
- * the window moves, so an index picked earlier could name another mode by
- * APPLY. 0 = no pick. */
-static s32 port_sheet_pending_resw;
-static s32 port_sheet_pending_resh;
-
-/** Where the picked size sits in the list NOW; -1 = no pick, or it is gone. */
-static s32 portSheetPendingResIdx(void)
-{
-    s32 i, w, h;
-
-    for (i = 0; port_sheet_pending_resw > 0 && i < portVideoResCount(); i++)
-    {
-        if (portVideoResGet(i, &w, &h) && w == port_sheet_pending_resw && h == port_sheet_pending_resh)
-        {
-            return i;
-        }
-    }
-    return -1;
-}
-
-static void portSheetPendingClear(void)
-{
-    s32 r;
-
-    for (r = 0; r < PORT_SHEET_ROWS_MAX; r++)
-    {
-        port_sheet_pending[r] = -1;
-    }
-    port_sheet_pending_resw = 0;
-    port_sheet_pending_resh = 0;
-}
-/* the list */
-static s32 port_sheet_list_row = -1;                 /* ROW whose list is up, -1 = none */
-static s32 port_sheet_list_slot;                     /* its slot on the page */
-static s32 port_sheet_list_idx;                      /* the entry under the highlight */
-static s32 port_sheet_list_scroll;                   /* first visible entry */
-static s32 port_sheet_list_top;                      /* screen y of the first visible entry, fixed at open */
-static s32 port_sheet_list_vis;                      /* entries shown at once */
-static f32 port_sheet_list_anim;                     /* 0..2: line, then open */
-static s32 port_sheet_list_closing;
-
-/* Two-column sheets lay out toggles like Rare's cheat page: slots 0..11 down
- * the left, 12..23 in a second column at x 0xDC, 24 rows a page, no APPLY slot.
- * Values are right-aligned to their column's edge because the port's labels run
- * longer than Rare's cheat names. */
-static s32 port_sheet_twocol;
-static s32 port_sheet_twocol_split = 12; /* rows in the left column (an SHROW_COLBREAK sets it) */
-/* measured on the capture: the longest left label ("Shoot-Through Fix") ends
- * at x 174, the longest right one ("Spawn with Weapon") at 352, OFF is 26 wide */
-/* The long labels go in the left column and the cheats in the right, so the
- * column split sits further right, and the whole block is shifted 5 units left. */
-#define PORT_SHEET_TWOCOL_SHIFT  5
-#define PORT_SHEET_COL1_LABEL_X  (PORT_SHEET_LABEL_X - PORT_SHEET_TWOCOL_SHIFT)
-#define PORT_SHEET_COL2_LABEL_X  0xF0   /* 8 past the left column's values */
-#define PORT_SHEET_COL1_VALUE_R  0xE8   /* right edge of a left-column value */
-#define PORT_SHEET_COL2_VALUE_R  (0x180 - PORT_SHEET_TWOCOL_SHIFT)  /* clear of the tabs (390) */
-
-static s32 portSheetSlotRow(s32 slot);
-
-/** 1 = the help box is on ([display] setting_help) */
-static s32 portSheetHelpOn(void)
-{
-    static s32 opt = -2;
-
-    if (opt == -2)
-    {
-        opt = portOptFind("setting_help");
-    }
-    return opt >= 0 && portOptGet(opt) != 0;
-}
-
-/** The row pitch: Rare's, or less on a page whose rows would pass y 293 or reach the help box. */
-static s32 portSheetPitch(void)
-{
-    const s32 y0 = port_sheet_twocol ? PORT_SHEET_TWOCOL_Y0 : PORT_SHEET_ROW_Y0;
-    const s32 nslots = port_sheet_twocol ? 2 * PORT_SHEET_TWOCOL_ROWS : PORT_SHEET_SLOTS;
-    s32 last = 0;
-    s32 slot;
-    s32 p;
-
-    for (slot = 0; slot < nslots; slot++)
-    {
-        const s32 line = port_sheet_twocol ? slot % PORT_SHEET_TWOCOL_ROWS : slot;
-
-        if (line > last && portSheetSlotRow(slot) != -2)
-        {
-            last = line;
-        }
-    }
-    if (!portSheetHelpOn())
-    {   /* thirteen rows and APPLY: close up to end on Rare's last line */
-        return (last == 0 || y0 + last * PORT_SHEET_ROW_PITCH <= PORT_SHEET_LAST_Y) ? PORT_SHEET_ROW_PITCH
-                                                                                   : (PORT_SHEET_LAST_Y - y0) / last;
-    }
-    if (last == 0 || y0 + last * PORT_SHEET_ROW_PITCH + 0xE < PORT_SHEET_HELP_Y0 - 2)
-    {
-        return PORT_SHEET_ROW_PITCH;
-    }
-    p = (PORT_SHEET_HELP_Y0 - 2 - 0xE - y0) / last;
-    return (p < PORT_SHEET_HELP_PITCH_MIN) ? PORT_SHEET_HELP_PITCH_MIN : p;
-}
-
-static s32 portSheetSlotY(s32 slot)
-{
-    return port_sheet_twocol ? PORT_SHEET_TWOCOL_Y0 + (slot % PORT_SHEET_TWOCOL_ROWS) * portSheetPitch()
-                             : PORT_SHEET_ROW_Y0 + slot * portSheetPitch();
-}
-
-/** the slot's label x */
-static s32 portSheetSlotLabelX(s32 slot)
-{
-    if (port_sheet_twocol)
-    {
-        return (slot >= PORT_SHEET_TWOCOL_ROWS) ? PORT_SHEET_COL2_LABEL_X : PORT_SHEET_COL1_LABEL_X;
-    }
-    return PORT_SHEET_LABEL_X;
-}
-
-/** how many slots a page has: 14 (13 rows + APPLY), or 28 in two columns */
-static s32 portSheetSlotCount(void)
-{
-    return port_sheet_twocol ? 2 * PORT_SHEET_TWOCOL_ROWS : PORT_SHEET_SLOTS;
-}
-
-/** rows a page holds */
-static s32 portSheetPageCap(void)
-{
-    return port_sheet_twocol ? 2 * PORT_SHEET_TWOCOL_ROWS : PORT_SHEET_PAGE_ROWS;
-}
-
-/** 1 = the cursor at (cx, cy) is in this slot's band - and, in two columns, its column */
-static s32 portSheetSlotHit(s32 slot, s32 cx, s32 cy)
-{
-    const s32 sy = portSheetSlotY(slot);
-
-    if (cy < sy - 1 || cy >= sy - 1 + portSheetPitch())
-    {
-        return FALSE;
-    }
-    if (port_sheet_twocol)
-    {
-        return (slot >= PORT_SHEET_TWOCOL_ROWS) == (cx >= PORT_SHEET_COL2_LABEL_X - 4);
-    }
-    return TRUE;
-}
-
-/** rows on the current page (slots 0..n-1) */
-static s32 portSheetPageRows(void)
-{
-    s32 n = port_sheet_rows - port_sheet_page * portSheetPageCap();
-
-    if (n > portSheetPageCap()) n = portSheetPageCap();
-    if (n < 0) n = 0;
-    return n;
-}
-
-/** slot -> row index; -1 = the APPLY slot; -2 = an empty slot */
-static s32 portSheetSlotRow(s32 slot)
-{
-    if (slot == PORT_SHEET_APPLY_SLOT && !port_sheet_twocol)
-    {
-        return port_sheet_has_apply ? -1 : -2;
-    }
-    if (port_sheet_twocol && port_sheet_page == 0)
-    {   /* the left column holds the rows before the break, the right the rest */
-        const s32 split = (port_sheet_twocol_split < PORT_SHEET_TWOCOL_ROWS) ? port_sheet_twocol_split : PORT_SHEET_TWOCOL_ROWS;
-        const s32 row = (slot < PORT_SHEET_TWOCOL_ROWS) ? ((slot < split) ? slot : -2)
-                                                       : split + (slot - PORT_SHEET_TWOCOL_ROWS);
-
-        return (slot >= 0 && slot < 2 * PORT_SHEET_TWOCOL_ROWS && row >= 0 && row < port_sheet_rows) ? row : -2;
-    }
-    if (slot < 0 || slot >= portSheetPageRows())
-    {
-        return -2;
-    }
-    return port_sheet_page * portSheetPageCap() + slot;
-}
-
-/** 1 = nothing on this slot takes the cursor: no row, or a text line (SHROW_DEVNAME) */
-static s32 portSheetSlotInert(s32 slot)
-{
-    const s32 row = portSheetSlotRow(slot);
-
-    return row == -2 || (row >= 0 && port_sheet_row_kind[row] == SHROW_DEVNAME);
-}
-
-#define PORT_SHEET_DEVNAME_INDENT 0x0C
-#define PORT_SHEET_RULE_R         0x170        /* the Control sheet's player rules end clear of the tabs */
-#define PORT_SHEET_COL_RULE       0x00000070   /* black @ ~44%: a pencil line on the paper */
-#define PORT_SHEET_DEVNAME_MAXW   (0x170 - PORT_SHEET_LABEL_X - PORT_SHEET_DEVNAME_INDENT)   /* clear of the tabs */
-
-/** text as is when it fits in maxw, else cut at a character with "..." on (a static copy) */
-static const char *portSheetFitText(const char *text, s32 maxw)
-{
-    static char out[64];
-    s32 h = 0, w = 0;
-    s32 n;
-
-    textMeasure(&h, &w, (char *) text, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-    if (w <= maxw)
-    {
-        return text;
-    }
-    for (n = (s32) strlen(text); n > 0; n--)
-    {
-        if (text[n - 1] == '\n')
-        {
-            continue;
-        }
-        snprintf(out, sizeof(out), "%.*s...\n", (int) ((n < (s32) sizeof(out) - 5) ? n : (s32) sizeof(out) - 5), text);
-        textMeasure(&h, &w, out, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        if (w <= maxw)
-        {
-            return out;
-        }
-    }
-    return text;
-}
-
-/** Build the sheet's row list from its key table; unknown keys are skipped (and named on stderr). */
-static s32 port_sheet_row_bind[PORT_SHEET_ROWS_MAX]; /* SHROW_BIND: index into the shared list */
-
-static void portSheetBuild(s32 kind);
-static void portSheetClassicPreset(void);
-
-/** Go one level IN, remembering where from. */
-static void portSheetOpen(s32 kind)
-{
-    if (port_sheet_depth < PORT_SHEET_DEPTH_MAX)
-    {
-        port_sheet_parent[port_sheet_depth] = port_sheet_kind;
-        port_sheet_depth++;
-    }
-    port_sheet_kind = kind;
-    portSheetBuild(kind);
-}
-
-/** 1 = went one level OUT. 0 = this sheet came from the folder, so leave. */
-static s32 portSheetUp(void)
-{
-    if (port_sheet_depth <= 0)
-    {
-        return 0;
-    }
-    port_sheet_depth--;
-    port_sheet_kind = port_sheet_parent[port_sheet_depth];
-    /* a picked-but-not-applied display mode or resolution belongs to the page
-     * being left; portSheetLeave has always thrown it away, and VIDEO now backs
-     * out through here instead */
-    portSheetPendingClear();
-    portSheetBuild(port_sheet_kind);
-    return 1;
-}
-
-static void portSheetBuild(s32 kind)
-{
-    const struct PortSheetRow *src = NULL;
-    s32 n = 0;
-    s32 i;
-
-    port_sheet_rows = 0;
-    port_sheet_has_apply = (kind == PORT_SHEET_VIDEO);
-    port_sheet_twocol = (kind == PORT_SHEET_MPOPTS);   /* all toggles, the cheat page's two columns */
-    port_sheet_opt_fullscreen = portOptFind("fullscreen");
-    if (kind == PORT_SHEET_GENERAL)  { src = port_sheet_rows_general;  n = sizeof(port_sheet_rows_general)  / sizeof(port_sheet_rows_general[0]);  }
-    if (kind == PORT_SHEET_HUD)      { src = port_sheet_rows_hud;      n = sizeof(port_sheet_rows_hud)      / sizeof(port_sheet_rows_hud[0]);      }
-    if (kind == PORT_SHEET_PORTOPTS) { src = port_sheet_rows_portopts; n = sizeof(port_sheet_rows_portopts) / sizeof(port_sheet_rows_portopts[0]); }
-    if (kind == PORT_SHEET_MPOPTS)   { src = port_sheet_rows_mpopts;   n = sizeof(port_sheet_rows_mpopts)   / sizeof(port_sheet_rows_mpopts[0]);   }
-    if (kind == PORT_SHEET_MOUSEKB)    { src = port_sheet_rows_mousekb;    n = sizeof(port_sheet_rows_mousekb)    / sizeof(port_sheet_rows_mousekb[0]);    }
-    if (kind == PORT_SHEET_PAD)        { src = port_sheet_rows_pad;        n = sizeof(port_sheet_rows_pad)        / sizeof(port_sheet_rows_pad[0]);        }
-    if (kind == PORT_SHEET_CTLGENERAL) { src = port_sheet_rows_ctlgeneral; n = sizeof(port_sheet_rows_ctlgeneral) / sizeof(port_sheet_rows_ctlgeneral[0]); }
-    if (kind == PORT_SHEET_PLAYER)   { src = port_sheet_rows_player;   n = sizeof(port_sheet_rows_player)   / sizeof(port_sheet_rows_player[0]);   }
-    if (kind == PORT_SHEET_VIDEO)    { src = port_sheet_rows_video;    n = sizeof(port_sheet_rows_video)    / sizeof(port_sheet_rows_video[0]);    }
-    if (kind == PORT_SHEET_CLASSIC)  { src = port_sheet_rows_classic;  n = sizeof(port_sheet_rows_classic)  / sizeof(port_sheet_rows_classic[0]);  }
-    if (kind == PORT_SHEET_AUDIO)    { src = port_sheet_rows_audio;    n = sizeof(port_sheet_rows_audio)    / sizeof(port_sheet_rows_audio[0]);    }
-    if (kind == PORT_SHEET_GRAPHICS) { src = port_sheet_rows_graphics; n = sizeof(port_sheet_rows_graphics) / sizeof(port_sheet_rows_graphics[0]); }
-    port_sheet_twocol_split = PORT_SHEET_TWOCOL_ROWS;
-    for (i = 0; i < n && port_sheet_rows < PORT_SHEET_ROWS_MAX; i++)
-    {
-        if (src[i].kind == SHROW_COLBREAK)
-        {
-            port_sheet_twocol_split = port_sheet_rows;
-            continue;
-        }
-        s32 opt = -1;
-
-        if (src[i].kind == SHROW_CTRLSTYLE && !portBindModeCanN64(port_sheet_bind_dev))
-        {   /* device 0 has no style of its own (it follows slot 0); for a
-             * pad the row stays and is greyed in port mode instead */
-            continue;
-        }
-        if (src[i].kind == SHROW_BINDMODE && !portBindModeCanN64(port_sheet_bind_dev))
-        {   /* device 0's mode is player 1's slot's; the row changed nothing */
-            continue;
-        }
-        if (src[i].kind == SHROW_OPT && src[i].key != NULL
-            && (strcmp(src[i].key, "pad1_gadget_switch") == 0 || strcmp(src[i].key, "pad1_lr_classic") == 0)
-            && !portBindModeIsN64(port_sheet_bind_dev))
-        {   /* B then Z exists for a real N64 pad; in port mode next_inventory
-             * is bindable and the Pro layouts have no B. L+R Classic Mode the
-             * same: a port-mode pad binds classic_toggle instead */
-            continue;
-        }
-        if ((src[i].kind == SHROW_LAYOUT || src[i].kind == SHROW_SAVELAYOUT
-             || src[i].kind == SHROW_DELLAYOUT || src[i].kind == SHROW_MANAGELAYOUT)
-            && port_sheet_bind_dev == 0)
-        {   /* layouts are a PAD's; the keyboard (device 0) has none, and now
-             * that these rows follow the page's device they would do nothing */
-            continue;
-        }
-        if (src[i].kind == SHROW_GOSHEET
-            && ((src[i].page == PORT_SHEET_MOUSEKB && port_sheet_bind_dev != 0)
-                || (src[i].page == PORT_SHEET_PAD && port_sheet_bind_dev == 0)))
-        {   /* the device's own page only: no Controller
-             * page under the keyboard, no Mouse and Keyboard under a pad */
-            continue;
-        }
-        if (src[i].kind == SHROW_OPT)   /* the other kinds carry no ini key here */
-        {
-            if (port_sheet_bind_dev != 0 && src[i].key != NULL && strncmp(src[i].key, "pad1_", 5) == 0)
-            {   /* PER-PAD ROWS: the table names pad1; a pad's page edits ITS
-                 * slot's key (padN_gadget_switch is per device - the same rule
-                 * as PORT_SHEET_LAYOUT_DEV). No slot behind the device = no
-                 * row, never pad 1. */
-                char padKey[32];
-
-                if (!portInputDeviceIniKey(port_sheet_bind_dev, src[i].key + 5, padKey, (s32) sizeof(padKey)))
-                {
-                    continue;
-                }
-                opt = portOptFind(padKey);
-            }
-            else
-            {
-                opt = portOptFind(src[i].key);
-            }
-            if (opt < 0)
-            {
-                fprintf(stderr, "ge: options sheet: no such key '%s', row skipped\n", src[i].key);
-                continue;
-            }
-        }
-        port_sheet_row_kind[port_sheet_rows] = src[i].kind;
-        port_sheet_row_opt[port_sheet_rows] = opt;
-        port_sheet_row_label[port_sheet_rows] = src[i].label;
-        port_sheet_row_bind[port_sheet_rows] = (src[i].kind == SHROW_GOSHEET) ? src[i].page : -1;
-        port_sheet_rows++;
-    }
-    if (kind == PORT_SHEET_CONTROL)
-    {   /* just the four players */
-        s32 k;
-
-        for (k = 0; k < 4 && port_sheet_rows < PORT_SHEET_ROWS_MAX; k++)
-        {
-            port_sheet_row_kind[port_sheet_rows] = SHROW_PLAYERPICK;
-            port_sheet_row_opt[port_sheet_rows] = -1;
-            port_sheet_row_bind[port_sheet_rows] = k;
-            port_sheet_rows++;
-            if (port_sheet_rows < PORT_SHEET_ROWS_MAX)
-            {   /* the player's device on the line under the name */
-                port_sheet_row_kind[port_sheet_rows] = SHROW_DEVNAME;
-                port_sheet_row_opt[port_sheet_rows] = -1;
-                port_sheet_row_bind[port_sheet_rows] = k;
-                port_sheet_rows++;
-            }
-        }
-    }
-    if (kind == PORT_SHEET_DISPLAY || kind == PORT_SHEET_GAMEPLAY)
-    {   /* a picker: just its pages */
-        const s32 *pages = (kind == PORT_SHEET_DISPLAY) ? port_sheet_display_pages : port_sheet_gameplay_pages;
-        const s32 np = (kind == PORT_SHEET_DISPLAY)
-                     ? (s32) (sizeof(port_sheet_display_pages) / sizeof(port_sheet_display_pages[0]))
-                     : (s32) (sizeof(port_sheet_gameplay_pages) / sizeof(port_sheet_gameplay_pages[0]));
-        s32 k;
-
-        for (k = 0; k < np && port_sheet_rows < PORT_SHEET_ROWS_MAX; k++)
-        {
-            port_sheet_row_kind[port_sheet_rows] = SHROW_GOSHEET;
-            port_sheet_row_opt[port_sheet_rows] = -1;
-            port_sheet_row_bind[port_sheet_rows] = pages[k];
-            port_sheet_rows++;
-        }
-    }
-    if (kind == PORT_SHEET_BINDS)
-    {   /* the bind list, rebuilt every time because its LENGTH follows the
-         * device and the Port / N64 mode */
-        extern s32 portInputDeviceIsRaphnet(s32 dev);
-        /* A RAPHNET gets this page for its CONTROL STYLE alone:
-         * it cannot be rebound and has no layouts, but the style row is the
-         * one place its raphnet<chan>_style (Auto, 1.x, 2.x P1 / P2) is set */
-        const s32 raph = portInputDeviceIsRaphnet(port_sheet_bind_dev);
-        const s32 nb = raph ? 0 : portBindCount(port_sheet_bind_dev);
-        s32 k;
-
-        if (port_sheet_rows < PORT_SHEET_ROWS_MAX && !raph)
-        {   /* RESET TO DEFAULT is the first bind row, pushing everything down */
-            port_sheet_row_kind[port_sheet_rows] = SHROW_RESETBINDS;
-            port_sheet_row_opt[port_sheet_rows] = -1;
-            port_sheet_row_bind[port_sheet_rows] = -1;
-            port_sheet_rows++;
-        }
-        if (port_sheet_rows < PORT_SHEET_ROWS_MAX && portBindModeCanN64(port_sheet_bind_dev) && !raph)
-        {   /* not for device 0: the keyboard follows player 1's slot */
-            port_sheet_row_kind[port_sheet_rows] = SHROW_BINDMODE;
-            port_sheet_row_opt[port_sheet_rows] = -1;
-            port_sheet_row_bind[port_sheet_rows] = -1;
-            port_sheet_rows++;
-        }
-        if (port_sheet_bind_dev != 0 && !raph)
-        {   /* THE PAD'S CONFIG, here rather than on the player page:
-             * "bind config" is the layout row renamed, showing
-             * the loaded one; "manage config" pops save / delete / cancel */
-            if (port_sheet_rows < PORT_SHEET_ROWS_MAX)
-            {
-                port_sheet_row_kind[port_sheet_rows] = SHROW_LAYOUT;
-                port_sheet_row_opt[port_sheet_rows] = -1;
-                port_sheet_row_bind[port_sheet_rows] = -1;
-                port_sheet_rows++;
-            }
-            if (port_sheet_rows < PORT_SHEET_ROWS_MAX)
-            {
-                port_sheet_row_kind[port_sheet_rows] = SHROW_MANAGELAYOUT;
-                port_sheet_row_opt[port_sheet_rows] = -1;
-                port_sheet_row_bind[port_sheet_rows] = -1;
-                port_sheet_rows++;
-            }
-        }
-        if (port_sheet_rows < PORT_SHEET_ROWS_MAX && portBindModeCanN64(port_sheet_bind_dev))
-        {   /* ALWAYS THERE for a pad, greyed out in port mode so the menu
-             * doesn't shift up and down a line - portSheetRowDisabled */
-            port_sheet_row_kind[port_sheet_rows] = SHROW_CTRLSTYLE;
-            port_sheet_row_opt[port_sheet_rows] = -1;
-            port_sheet_row_bind[port_sheet_rows] = -1;
-            port_sheet_rows++;
-        }
-        for (k = 0; k < nb && port_sheet_rows < PORT_SHEET_ROWS_MAX; k++)
-        {
-            port_sheet_row_kind[port_sheet_rows] = SHROW_BIND;
-            port_sheet_row_opt[port_sheet_rows] = -1;
-            port_sheet_row_bind[port_sheet_rows] = k;
-            port_sheet_rows++;
-        }
-    }
-    port_sheet_pages = (port_sheet_rows + portSheetPageCap() - 1) / portSheetPageCap();
-    if (port_sheet_pages < 1) port_sheet_pages = 1;
-    port_sheet_page = 0;
-#ifndef TARGET_N64
-    { /* GE_SHEETPAGE=n: open on that page, so a capture can photograph a row
-       * that is four pages in without driving the NEXT tab there. Never set
-       * in gemp.ini. */
-        extern char *getenv(const char *);
-        const char *e = getenv("GE_SHEETPAGE");
-
-        if (e != NULL && e[0] >= '0' && e[0] <= '9')
-        {
-            port_sheet_page = e[0] - '0';
-            if (port_sheet_page >= port_sheet_pages)
-            {
-                port_sheet_page = port_sheet_pages - 1;
-            }
-        }
-    }
-#endif
-    if (kind == PORT_SHEET_VIDEO)
-    {   /* Classic Mode is on but its locked rows are not at the forced values
-         * (an older or hand-edited ini). Re-pick the preset as pending so APPLY
-         * CHANGES lands it; rows already correct get no pick. */
-        extern s32 portOptGet(s32 i);
-
-        if (portOptFind("n64_aa") >= 0 && portOptGet(portOptFind("n64_aa")) != 0)
-        {
-            portSheetClassicPreset();
-        }
-    }
-}
-
-/** The active layout's index if the player made it, else -1 (nothing to delete). */
-static s32 portSheetDelLayoutIdx(void)
-{
-    const char *active = portInputLayoutActive(PORT_SHEET_LAYOUT_DEV);
-    s32 i;
-
-    for (i = 0; active != NULL && active[0] != '\0' && i < portInputLayoutCount(); i++)
-    {
-        if (strcmp(portInputLayoutName(i), active) == 0)
-        {
-            return portInputLayoutIsUser(i) ? i : -1;
-        }
-    }
-    return -1;
-}
-
-/* Which layout the open question is about. The list can move under a dialog
- * - a save on another frame reorders it - so the answer acts on the index
- * that was asked about, not on whatever is active when it is answered. */
-static s32 port_sheet_del_idx = -1;
-static s32 port_sheet_reset_open;   /* the dialog up is Reset to Default's */
-/* Reset All on the Port Options page: 1 = the first question is up, 2 = the
- * second ("Are you sure?"); only a second Yes resets. */
-static s32 port_sheet_resetall_step;
-/* the open dialog is the "manage config" popup (save / delete / cancel),
- * not a plain yes/no; its answer is read by index */
-static s32 port_sheet_manage_open = FALSE;
-/* a device assign just finished: ignore confirms until the answering
- * control is released (see interface_menu1C_portsheet) */
-static s32 port_sheet_swallow_press = FALSE;
-
-/** How many entries the row's list has: 0 = the row steps instead. */
-static s32 portSheetListCount(s32 row)
-{
-    s32 n = 0;
-
-    if (row < 0 || row >= port_sheet_rows)
-    {
-        return 0;
-    }
-    if (port_sheet_row_kind[row] == SHROW_SAVELAYOUT)
-    {
-        return 0;   /* not a list: A opens the keyboard */
-    }
-    if (port_sheet_row_kind[row] == SHROW_DELLAYOUT || port_sheet_row_kind[row] == SHROW_MANAGELAYOUT)
-    {
-        return 0;   /* not a list: A asks the question */
-    }
-    if (port_sheet_row_kind[row] == SHROW_BIND
-        || port_sheet_row_kind[row] == SHROW_BINDDEV
-        || port_sheet_row_kind[row] == SHROW_BINDMODE
-        || port_sheet_row_kind[row] == SHROW_CTRLSTYLE
-        || port_sheet_row_kind[row] == SHROW_PLAYERPICK
-        || port_sheet_row_kind[row] == SHROW_GOBINDS
-        || port_sheet_row_kind[row] == SHROW_GOSHEET
-        || port_sheet_row_kind[row] == SHROW_DEVNAME
-        || port_sheet_row_kind[row] == SHROW_RESETBINDS)
-    {
-        return 0;   /* A arms a capture / steps the device / opens a page */
-    }
-    if (port_sheet_row_kind[row] == SHROW_LAYOUT)
-    {   /* a layout is only ever PICKED from the list (portSheetStep
-         * never steps one), so any count lists - 1, 2 or past the cap */
-        return portInputLayoutCount();
-    }
-    else if (port_sheet_row_kind[row] == SHROW_XHAIR)
-    {
-        n = PORT_XHAIR_COUNT;
-    }
-    else if (port_sheet_row_kind[row] == SHROW_RES)
-    {
-        n = portSheetResLocked() ? 0 : portVideoResCount();
-    }
-    else
-    {
-        if (portOptIsRanged(port_sheet_row_opt[row]))
-        {   /* A number has no list: named values pick from one, while a number
-             * on a scale is dragged in the locked edit below, which is what A
-             * opens on these rows. */
-            return 0;
-        }
-        n = portOptValueCount(port_sheet_row_opt[row]);
-    }
-    return (n > 2 && n <= PORT_SHEET_LIST_MAX) ? n : 0;
-}
-
-static const char *portSheetResText(s32 i)
-{
-    static char text[24];
-    s32 w = 0, h = 0;
-
-    if (i < 0 || !portVideoResGet(i, &w, &h))
-    {
-        return "?\n";
-    }
-    sprintf(text, "%dx%d\n", (int) w, (int) h);
-    return text;
-}
-
-static const char *portSheetListTextAt(s32 row, s32 i)
-{
-    if (port_sheet_row_kind[row] == SHROW_LAYOUT)
-    {
-        static char text[72];
-
-        sprintf(text, "%s%s\n", portInputLayoutName(i), portInputLayoutIsUser(i) ? " *" : "");
-        return text;
-    }
-    if (port_sheet_row_kind[row] == SHROW_XHAIR)
-    {
-        return (i >= 0 && i < PORT_XHAIR_COUNT) ? port_xhair_name[i] : "?\n";
-    }
-    if (port_sheet_row_kind[row] == SHROW_RES)
-    {
-        return portSheetResText(i);
-    }
-    return portOptValueTextAt(port_sheet_row_opt[row], i);
-}
-
-/** The entry in use (the applied one, not a pending pick); -1 = off-list. */
-static s32 portSheetListLive(s32 row)
-{
-    if (port_sheet_row_kind[row] == SHROW_LAYOUT)
-    {
-        const char *active = portInputLayoutActive(PORT_SHEET_LAYOUT_DEV);
-        s32 i;
-
-        for (i = 0; active[0] != '\0' && i < portInputLayoutCount(); i++)
-        {
-            if (strcmp(portInputLayoutName(i), active) == 0)
-            {
-                return i;
-            }
-        }
-#ifndef TARGET_N64
-        {   /* nobody has chosen: the pad is on whatever matched first - name
-             * THAT one, not the list's first entry (else NSO N64 (BT) lit for
-             * an Xbox pad); -1 when nothing matches */
-            extern s32 portInputLayoutInUse(s32 dev);
-            return portInputLayoutInUse(PORT_SHEET_LAYOUT_DEV);
-        }
-#else
-        return -1;   /* nobody has chosen: the pad is on whatever matched first */
-#endif
-    }
-    if (port_sheet_row_kind[row] == SHROW_XHAIR)
-    {   /* -1 = a hex the list has no name for: the row reads "custom" */
-        const s32 rgb = portCrosshairColor();
-        s32 i;
-
-        if (rgb == 0xFF0000)
-        {
-            return 0;   /* an older ini's "red": the same texels as default now */
-        }
-        for (i = 0; i < PORT_XHAIR_COUNT; i++)
-        {
-            if (port_xhair_rgb[i] == rgb)
-            {
-                return i;
-            }
-        }
-        return -1;
-    }
-    if (port_sheet_row_kind[row] == SHROW_RES)
-    {
-        return portVideoResCurrent();
-    }
-    return portOptValueIndex(port_sheet_row_opt[row]);
-}
-
-/** Deferred = remembered until APPLY CHANGES: every row on the VIDEO sheet. */
-static s32 portSheetDeferred(s32 row)
-{
-    return row >= 0 && row < port_sheet_rows
-        && (port_sheet_row_kind[row] == SHROW_RES
-            || (port_sheet_row_kind[row] == SHROW_OPT && port_sheet_kind == PORT_SHEET_VIDEO));
-}
-
-/** The row's pending pick, or -1. */
-static s32 portSheetPending(s32 row)
-{
-    if (row < 0 || row >= port_sheet_rows)
-    {
-        return -1;
-    }
-    if (port_sheet_row_kind[row] == SHROW_RES)
-    {
-        return portSheetPendingResIdx();
-    }
-    if (portSheetDeferred(row))
-    {
-        return port_sheet_pending[row];
-    }
-    return -1;
-}
-
-static s32 portSheetAnyPending(void)
-{
-    s32 r;
-
-    if (portSheetPendingResIdx() >= 0)
-    {
-        return TRUE;
-    }
-    for (r = 0; r < port_sheet_rows; r++)
-    {
-        if (port_sheet_pending[r] >= 0)
-        {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-/* Classic Mode (the n64_aa key): turning it ON also picks hardware 3D
- * resolution, 3-point filtering, 8x anisotropy and hardware max fps as pending
- * picks for APPLY CHANGES to land together; turning it OFF only turns off the
- * AA here. */
-static void portSheetPendSetKey(const char *key, s32 value)
-{
-    extern s32 portOptIndexOfValue(s32 i, s32 v);
-    const s32 opt = portOptFind(key);
-    s32 r;
-
-    for (r = 0; opt >= 0 && r < port_sheet_rows; r++)
-    {
-        if (port_sheet_row_kind[r] == SHROW_OPT && port_sheet_row_opt[r] == opt)
-        {
-            const s32 idx = portOptIndexOfValue(opt, value);
-
-            port_sheet_pending[r] = (idx < 0 || idx == portOptValueIndex(opt)) ? -1 : idx;
-            return;
-        }
-    }
-}
-
-/* What classic mode owns, and the value it forces on each: port_options.c
- * ("classic mode"), ONE table shared with the watch, which sets them live
- * where this sheet pends them. PORT_SHEET_CLASSIC_KEYS only sizes the local
- * buffers; the count that is walked is portClassicCount(). */
-extern s32         portClassicCount(void);
-extern const char *portClassicKey(s32 i);
-extern s32         portClassicVal(s32 i);
-extern s32         portClassicOwns(const char *key);
-extern s32         portClassicPartOn(s32 i);
-#define PORT_SHEET_CLASSIC_KEYS 16
-
-static void portSheetClassicPreset(void)
-{
-    s32 i;
-
-    for (i = 0; i < portClassicCount(); i++)
-    {
-        if (portClassicPartOn(i))   /* a part switched off on the CLASSIC sheet is not forced */
-        {
-            portSheetPendSetKey(portClassicKey(i), portClassicVal(i));
-        }
-    }
-}
-
-/** Is classic mode ON as this sheet shows it - the pending pick if there is one, else live? */
-static s32 portSheetClassicShownOn(void)
-{
-    const s32 aa = portOptFind("n64_aa");
-    s32 r;
-
-    if (aa < 0 || port_sheet_kind != PORT_SHEET_VIDEO)
-    {
-        return FALSE;
-    }
-    for (r = 0; r < port_sheet_rows; r++)
-    {
-        if (port_sheet_row_kind[r] == SHROW_OPT && port_sheet_row_opt[r] == aa && port_sheet_pending[r] >= 0)
-        {
-            return port_sheet_pending[r] == 1;
-        }
-    }
-    return portOptGet(aa) != 0;
-}
-
-/** The display mode as this sheet shows it - the pending pick if there is one, else
- * live (0 windowed, 1 borderless, 2 fullscreen; the row's index is its value). */
-static s32 portSheetDisplayModeShown(void)
-{
-    s32 r;
-
-    if (port_sheet_opt_fullscreen < 0)
-    {
-        return -1;
-    }
-    for (r = 0; r < port_sheet_rows; r++)
-    {
-        if (port_sheet_row_kind[r] == SHROW_OPT && port_sheet_row_opt[r] == port_sheet_opt_fullscreen
-            && port_sheet_pending[r] >= 0)
-        {
-            return port_sheet_pending[r];
-        }
-    }
-    return portOptGet(port_sheet_opt_fullscreen);
-}
-
-/** Resolution has no choice ("Display") only in borderless, as the sheet shows the
- * mode: picking Windowed or Fullscreen opens it before APPLY CHANGES, which sets
- * the mode first and the size after (portSheetApply). */
-static s32 portSheetResLocked(void)
-{
-#ifdef __EMSCRIPTEN__
-    return 1; /* browser: the page sizes the canvas; no resolutions to pick */
-#else
-    const s32 mode = portSheetDisplayModeShown();
-
-    return (mode >= 0) ? (mode == 1) : portVideoResLocked();
-#endif
-}
-
-/* Turning Classic Mode OFF restores the four forced settings to what they were
- * before (snapshot kept in the ini as classic_saved, taken by portSheetApply),
- * as pending picks the player sees in red and APPLY lands. */
-static void portSheetClassicRevert(void)
-{
-    extern s32 portVideoClassicSavedGet(s32 *v);
-    s32 v[PORT_SHEET_CLASSIC_KEYS];
-    s32 n;
-    s32 i, r;
-
-    /* the ON pick's own forced picks go first, or OFF before APPLY leaves
-     * them pending red on rows that just unlocked */
-    for (r = 0; r < port_sheet_rows; r++)
-    {
-        if (port_sheet_row_kind[r] == SHROW_OPT && port_sheet_row_opt[r] >= 0
-            && portClassicOwns(portOptKey(port_sheet_row_opt[r])))
-        {
-            port_sheet_pending[r] = -1;
-        }
-    }
-    if (portOptGet(portOptFind("n64_aa")) == 0)
-    {   /* never applied: live already holds what they were before, and a
-         * snapshot here could only be an OLD cycle's */
-        return;
-    }
-    n = portVideoClassicSavedGet(v);   /* 4 from an older ini: only those go back */
-    for (i = 0; i < n && i < portClassicCount(); i++)
-    {
-        if (portClassicPartOn(i))   /* only what Classic Mode forced goes back */
-        {
-            portSheetPendSetKey(portClassicKey(i), v[i]);
-        }
-    }
-}
-
-/** Live n64_aa 0 -> pending 1 on this apply? Then remember the four first. */
-static void portSheetClassicSnapshot(void)
-{
-    extern void portVideoClassicSavedSet(const s32 *v);
-    const s32 aa = portOptFind("n64_aa");
-    s32 v[PORT_SHEET_CLASSIC_KEYS];
-    s32 r, i;
-
-    extern s32 portVideoClassicSavedGet(s32 *v);
-
-    /* ALREADY ON with nothing remembered (n64_aa=1 from the launcher's AA
-     * box, the console or an old ini): the repair picks portSheetOpen pended
-     * are about to replace the player's own values, so remember those
-     * unless this apply turns it off */
-    if (aa >= 0 && portOptGet(aa) != 0 && portSheetClassicShownOn() && portVideoClassicSavedGet(v) == 0)
-    {
-        for (i = 0; i < portClassicCount() && i < PORT_SHEET_CLASSIC_KEYS; i++)
-        {
-            v[i] = portOptGet(portOptFind(portClassicKey(i)));
-        }
-        portVideoClassicSavedSet(v);
-        return;
-    }
-    for (r = 0; aa >= 0 && r < port_sheet_rows; r++)
-    {
-        if (port_sheet_row_kind[r] == SHROW_OPT && port_sheet_row_opt[r] == aa
-            && port_sheet_pending[r] == 1 && portOptGet(aa) == 0)
-        {
-            for (i = 0; i < portClassicCount() && i < PORT_SHEET_CLASSIC_KEYS; i++)
-            {
-                v[i] = portOptGet(portOptFind(portClassicKey(i)));
-            }
-            portVideoClassicSavedSet(v);
-            return;
-        }
-    }
-}
-
-/** Take entry idx for the row: a deferred row only remembers it, any other applies it now. */
-static void portSheetPick(s32 row, s32 idx)
-{
-    if (port_sheet_row_kind[row] == SHROW_LAYOUT)
-    {
-        portInputLayoutApply(PORT_SHEET_LAYOUT_DEV, idx);
-        return;
-    }
-    if (port_sheet_row_kind[row] == SHROW_XHAIR)
-    {   /* live AND saved in one call: portVideoIniSetKey routes the string
-         * through the same setter gemp.ini does and rewrites the key in place */
-        char hex[12];
-
-        if (idx < 0 || idx >= PORT_XHAIR_COUNT)
-        {
-            return;
-        }
-        if (port_xhair_rgb[idx] < 0)
-        {
-            portVideoIniSetKey("crosshair_color", "default");
-        }
-        else
-        {
-            sprintf(hex, "%06X", (unsigned) port_xhair_rgb[idx]);
-            portVideoIniSetKey("crosshair_color", hex);
-        }
-        return;
-    }
-    if (port_sheet_row_kind[row] == SHROW_RES)
-    {
-        const s32 modeSame = portSheetDisplayModeShown() == portOptGet(port_sheet_opt_fullscreen);
-
-        /* the live size is "no change" only while the mode stays: leaving
-         * borderless, the desktop size is a real pick for the new window */
-        if ((idx == portVideoResCurrent() && modeSame)
-            || !portVideoResGet(idx, &port_sheet_pending_resw, &port_sheet_pending_resh))
-        {
-            port_sheet_pending_resw = 0;
-            port_sheet_pending_resh = 0;
-        }
-    }
-    else if (portSheetDeferred(row))
-    {
-        const s32 opt = port_sheet_row_opt[row];
-
-        port_sheet_pending[row] = (idx == portOptValueIndex(opt)) ? -1 : idx;
-        if (opt == port_sheet_opt_fullscreen && portSheetResLocked())
-        {   /* borderless takes no size: a size picked first is dropped, not left red */
-            port_sheet_pending_resw = 0;
-            port_sheet_pending_resh = 0;
-        }
-        if (strcmp(portOptKey(opt), "n64_aa") == 0)
-        {
-            if (idx == 1)
-            {
-                portSheetClassicPreset();
-            }
-            else
-            {
-                portSheetClassicRevert();
-            }
-        }
-    }
-    else
-    {
-        portOptSetIndex(port_sheet_row_opt[row], idx);
-    }
-}
-
-/** Left / right on a row: a deferred row moves its pick, any other steps live. */
-static void portSheetStep(s32 row, s32 dir)
-{
-    if (port_sheet_row_kind[row] == SHROW_LAYOUT || port_sheet_row_kind[row] == SHROW_SAVELAYOUT
-        || port_sheet_row_kind[row] == SHROW_DELLAYOUT || port_sheet_row_kind[row] == SHROW_BIND
-        || port_sheet_row_kind[row] == SHROW_PLAYERPICK || port_sheet_row_kind[row] == SHROW_GOBINDS
-        || port_sheet_row_kind[row] == SHROW_GOSHEET || port_sheet_row_kind[row] == SHROW_DEVNAME
-        || port_sheet_row_kind[row] == SHROW_RESETBINDS)
-    {
-        return;   /* a layout is picked from the list, not stepped past */
-    }
-    if (port_sheet_row_kind[row] == SHROW_BINDDEV)
-    {   /* NOT a stepper: A arms the assign, and the player presses a
-         * button on the device instead of cycling (see
-         * interface_menu1C_portsheet). Left / right do nothing here. */
-        (void) dir;
-        return;
-    }
-    if (port_sheet_row_kind[row] == SHROW_BINDMODE)
-    {
-        if (portBindModeCanN64(port_sheet_bind_dev))
-        {
-            portBindModeToggle(port_sheet_bind_dev);
-            portSheetBuild(port_sheet_kind);   /* n64 mode adds the style row */
-        }
-        return;
-    }
-    if (port_sheet_row_kind[row] == SHROW_CTRLSTYLE)
-    {   /* auto, 1.1 .. 1.4, then each 2.x as P1 and P2 -
-         * 13 entries, wrapping; portSheetStyleMenu / portSheetStyleCode map
-         * the menu position to the stored code */
-        s32 v = portSheetStyleMenu(portInputDeviceStyleGet(port_sheet_bind_dev));
-
-        v += (dir > 0) ? 1 : -1;
-        if (v > 12) v = 0;
-        if (v < 0) v = 12;
-        portInputDeviceStyleSet(port_sheet_bind_dev, portSheetStyleCode(v));
-        return;
-    }
-    if (port_sheet_row_kind[row] == SHROW_XHAIR)
-    {
-        s32 i = portSheetListLive(row);
-
-        if (i < 0)
-        {
-            i = 0;   /* a custom hex enters the list at its start */
-        }
-        i += (dir > 0) ? 1 : -1;
-        if (i >= PORT_XHAIR_COUNT) i = 0;
-        if (i < 0) i = PORT_XHAIR_COUNT - 1;
-        portSheetPick(row, i);
-        return;
-    }
-    if (portSheetDeferred(row))
-    {
-        s32 n = (port_sheet_row_kind[row] == SHROW_RES) ? (portSheetResLocked() ? 0 : portVideoResCount())
-                                                        : portOptValueCount(port_sheet_row_opt[row]);
-        s32 i = portSheetPending(row);
-
-        if (n <= 0)
-        {
-            return;
-        }
-        if (i < 0)
-        {
-            i = portSheetListLive(row);
-            if (i < 0 && port_sheet_row_kind[row] == SHROW_OPT)
-            {   /* an off-list Max FPS (100) steps to its neighbour
-                 * (120 / 60), not from entry 0 to Uncapped / 240. -1 .. n,
-                 * which the step and the wrap below bring into the list */
-                i = portOptValueIndexNear(port_sheet_row_opt[row], (dir > 0) ? 1 : -1);
-            }
-            else if (i < 0)
-            {
-                i = 0;
-            }
-        }
-        i += (dir > 0) ? 1 : -1;
-        if (i >= n) i = 0;
-        if (i < 0) i = n - 1;
-        portSheetPick(row, i);
-    }
-    else
-    {
-        portOptStep(port_sheet_row_opt[row], dir);
-    }
-}
-
-/* ---- THE ANALOG RAMP ------------------------------------------------------
- *
- * On ranged rows (a number on a scale: sensitivities, deadzone, trigger point,
- * stick scale, field of view, shadow strength) holding the stick left/right
- * changes the value, slowly for a gentle push and quickly for a full one.
- * portOptIsRanged decides which rows qualify, so the set follows the table.
- *
- * The rate is proportional to deflection, capped at PORT_SHEET_RAMP_PER_SEC of
- * the row's whole range per second, so long scales move in proportion. The
- * deadzone and full-deflection clamp match the frontend cursor's (5 and 70 in
- * frontUpdateControlStickPosition), so the stick feels the same everywhere.
- *
- * Unlike a held button, this:
- *   - banks the fraction between frames, so a gentle hold still advances;
- *   - runs on g_GlobalTimerDelta, so the speed is the same at any tickhz;
- *   - clamps at the ends instead of wrapping (portOptStep wraps by design for
- *     a press), which is why it sets an index rather than stepping.
- *
- * It only runs inside the locked edit below, where the crosshair is pinned, so
- * the stick dragging the value cannot also walk the crosshair off the row.
- */
-#define PORT_SHEET_RAMP_PER_SEC 0.20f /* of the row's range, at full deflection */
-#define PORT_SHEET_RAMP_DEAD    5     /* the frontend cursor's own stick deadzone */
-#define PORT_SHEET_RAMP_FULL    70    /* and its own full-deflection clamp */
-#define PORT_SHEET_RAMP_CLICK   4     /* steps between tick sounds: every one is a machine gun */
-
-static s32 port_sheet_ramp_row = -1;  /* the row it is banking for, -1 = not ramping */
-static f32 port_sheet_ramp_bank;      /* part of a step, carried between frames */
-static s32 port_sheet_ramp_click;
-static f32 port_sheet_ramp_fields;    /* GE_RAMPDBG: 60Hz fields this push has run for */
-static s32 port_sheet_ramp_steps;     /* GE_RAMPDBG: steps it has applied */
-
-#ifndef TARGET_N64
-/* GE_RAMPDBG=1: log one line per stick push, showing the share of the row's
- * range moved per second of game time (what PORT_SHEET_RAMP_PER_SEC asks for).
- * Measure by summing g_GlobalTimerDelta, not by counting input polls, since a
- * poll can cover anywhere from 1 to 8 fields. */
-static void portSheetRampReport(void)
-{
-    extern char *getenv(const char *);
-    static s32 dbg = -1;
-
-    if (dbg < 0)
-    {
-        dbg = getenv("GE_RAMPDBG") != NULL;
-    }
-    if (dbg && port_sheet_ramp_fields > 0.0f && port_sheet_ramp_row >= 0)
-    {
-        const s32 count = portOptValueCount(port_sheet_row_opt[port_sheet_ramp_row]);
-        const f32 secs = port_sheet_ramp_fields / 60.0f;
-
-        fprintf(stderr, "ge: ramp: %d steps of %d over %.2fs = %.1f%% of range per sec\n",
-                (int) port_sheet_ramp_steps, (int) count, secs,
-                (count > 0 && secs > 0.0f) ? (f32) port_sheet_ramp_steps * 100.0f / ((f32) count * secs) : 0.0f);
-    }
-    port_sheet_ramp_fields = 0.0f;
-    port_sheet_ramp_steps = 0;
-}
-#else
-#define portSheetRampReport()
 #endif
 
-/** Stop ramping. The ini hold belongs to the EDIT that contains it, not here. */
-static void portSheetRampEnd(void)
-{
-    portSheetRampReport();
-    port_sheet_ramp_row = -1;
-    port_sheet_ramp_bank = 0.0f;
-}
-
-/** Move a ranged row by whole steps, CLAMPED at both ends (a press wraps; a drag must not). */
-static void portSheetRampApply(s32 row, s32 steps)
-{
-    const s32 opt = port_sheet_row_opt[row];
-    const s32 count = portOptValueCount(opt);
-    /* An off-grid ini value starts from its grid neighbour on the far side of
-     * the push, matching portOptStep's first move;
-     * -1 / count for a value outside the scale, which the clamp below brings back in. */
-    s32 idx = portOptValueIndexNear(opt, steps);
-
-    if (count < 2)
-    {
-        return;
-    }
-    idx += steps;
-    if (idx >= count)
-    {
-        idx = count - 1;
-    }
-    if (idx < 0)
-    {
-        idx = 0;
-    }
-    portOptSetIndex(opt, idx);
-}
-
-/** Run the ramp for the highlighted row. TRUE while it owns the horizontal stick. */
-static s32 portSheetRampTick(s32 row)
-{
-    s32 raw;
-    s32 mag;
-    s32 count;
-    s32 whole;
-    f32 t;
-
-    if (row < 0 || port_sheet_row_kind[row] != SHROW_OPT
-        || !portOptIsRanged(port_sheet_row_opt[row]))
-    {
-        portSheetRampEnd();
-        return FALSE;
-    }
-    raw = joyGetStickX(PLAYER_1);
-    mag = (raw < 0) ? -raw : raw;
-    count = portOptValueCount(port_sheet_row_opt[row]);
-    if (mag <= PORT_SHEET_RAMP_DEAD || count < 2)
-    {
-        portSheetRampEnd();
-        return FALSE;
-    }
-    if (port_sheet_ramp_row != row)
-    {   /* A new push: seed the bank with one whole step so any push past the
-         * deadzone moves the value at once, otherwise a gentle nudge looks
-         * dead; after that the proportional rate takes over. */
-        portSheetRampEnd();
-        port_sheet_ramp_row = row;
-        port_sheet_ramp_click = 0;
-        port_sheet_ramp_bank = 1.0f;
-    }
-    if (mag > PORT_SHEET_RAMP_FULL)
-    {
-        mag = PORT_SHEET_RAMP_FULL;
-    }
-    t = (f32) (mag - PORT_SHEET_RAMP_DEAD) / (f32) (PORT_SHEET_RAMP_FULL - PORT_SHEET_RAMP_DEAD);
-    port_sheet_ramp_bank += (f32) count * PORT_SHEET_RAMP_PER_SEC * t * g_GlobalTimerDelta / 60.0f;
-    port_sheet_ramp_fields += g_GlobalTimerDelta;
-
-    whole = (s32) port_sheet_ramp_bank;
-    if (whole > 0)
-    {
-        port_sheet_ramp_bank -= (f32) whole;
-        port_sheet_ramp_steps += whole;
-        portSheetRampApply(row, (raw > 0) ? whole : -whole);
-        if (port_sheet_ramp_click <= 0)
-        {
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-            port_sheet_ramp_click = PORT_SHEET_RAMP_CLICK;
-        }
-        port_sheet_ramp_click -= whole;
-    }
-    return TRUE;
-}
-
-/* ---- THE LOCKED EDIT ------------------------------------------------------
- *
- * A ranged row is not changed by hovering it. A opens an edit: the crosshair is
- * pinned, the stick ramps the number, the D-pad / C buttons and the wheel step
- * it, and the edit ends on A (keep) or B (restore the value it had when the
- * edit opened). Nothing else on the sheet takes input meanwhile, since the
- * stick dragging the number would otherwise also move the crosshair off it.
- *
- * The whole edit is one ini write however it ends (portOptSaveHold), however
- * many times the value changes in between.
- */
-static s32 port_sheet_edit_row = -1;   /* the row being edited, -1 = none */
-static s32 port_sheet_edit_undo;       /* its RAW value when the edit opened; B restores it exactly (an off-grid 13% deadzone has no index) */
-static f32 port_sheet_edit_cx;         /* where the crosshair is pinned for the edit */
-static f32 port_sheet_edit_cy;
-
-static void portSheetEditBegin(s32 row)
-{
-    port_sheet_edit_row = row;
-    port_sheet_edit_undo = portOptGet(port_sheet_row_opt[row]);
-    port_sheet_edit_cx = cursor_h_pos;
-    port_sheet_edit_cy = cursor_v_pos;
-    portSheetRampEnd();
-    portOptSaveHold(TRUE);
-}
-
-/** End the edit: keep what is on screen, or put back what was there when it opened. */
-static void portSheetEditEnd(s32 keep)
-{
-    if (port_sheet_edit_row < 0)
-    {
-        return;
-    }
-    if (!keep)
-    {
-        portOptSetValue(port_sheet_row_opt[port_sheet_edit_row], port_sheet_edit_undo);
-    }
-    port_sheet_edit_row = -1;
-    portSheetRampEnd();
-    portOptSaveHold(FALSE);   /* one write for the whole edit */
-}
-
-/** APPLY CHANGES: every pending row in sheet order - the display mode is
- * first on the sheet, and it decides whether a resolution may be picked -
- * then the resolution. */
-static void portSheetApply(void)
-{
-    s32 r;
-    s32 resW = 0, resH = 0;
-    /* The resolution pick is an index into video.c's list, which is rebuilt
-     * when the window size changes (as the display mode below can do), so
-     * remember its size now and find it again afterwards, or a windowed <->
-     * exclusive switch lands one entry off. */
-    const s32 haveRes = (portSheetPendingResIdx() >= 0) && portVideoResGet(portSheetPendingResIdx(), &resW, &resH);
-    /* CLASSIC MODE OFF on this apply: a saved value the row's list does not
-     * name (a launcher Max FPS of 165) could not be pended as a pick, so it
-     * is put back raw after the picks land, as the watch does. Only
-     * on rows the player left without a pick of their own. */
-    const s32 aaOpt = portOptFind("n64_aa");
-    s32 classicOff = 0;
-    s32 classicRaw[PORT_SHEET_CLASSIC_KEYS];
-    s32 classicUse[PORT_SHEET_CLASSIC_KEYS] = { 0 };
-    s32 classicRawN = 0;
-    s32 i;
-
-    for (r = 0; aaOpt >= 0 && r < port_sheet_rows; r++)
-    {
-        if (port_sheet_row_kind[r] == SHROW_OPT && port_sheet_row_opt[r] == aaOpt)
-        {
-            classicOff = (port_sheet_pending[r] == 0) && (portOptGet(aaOpt) != 0);
-        }
-    }
-    if (classicOff)
-    {
-        extern s32 portVideoClassicSavedGet(s32 *v);
-        extern s32 portOptIndexOfValue(s32 i, s32 v);
-
-        classicRawN = portVideoClassicSavedGet(classicRaw);
-        for (i = 0; i < classicRawN && i < portClassicCount(); i++)
-        {
-            const s32 opt = portOptFind(portClassicKey(i));
-
-            if (opt < 0 || !portClassicPartOn(i) || portOptIndexOfValue(opt, classicRaw[i]) >= 0)
-            {
-                continue;   /* on the list: the pick did it */
-            }
-            classicUse[i] = 1;
-            for (r = 0; r < port_sheet_rows; r++)
-            {
-                if (port_sheet_row_kind[r] == SHROW_OPT && port_sheet_row_opt[r] == opt
-                    && port_sheet_pending[r] >= 0)
-                {
-                    classicUse[i] = 0;   /* the player picked something */
-                }
-            }
-        }
-    }
-
-    portSheetClassicSnapshot();   /* before anything lands: the values being replaced */
-    for (r = 0; r < port_sheet_rows; r++)
-    {
-        if (port_sheet_pending[r] >= 0 && port_sheet_row_kind[r] == SHROW_OPT)
-        {
-            portOptSetIndex(port_sheet_row_opt[r], port_sheet_pending[r]);
-        }
-    }
-    for (i = 0; i < classicRawN && i < portClassicCount(); i++)
-    {
-        if (classicUse[i])
-        {
-            portOptSetValue(portOptFind(portClassicKey(i)), classicRaw[i]);
-        }
-    }
-    if (haveRes)
-    {
-        const s32 n = portVideoResCount();
-
-        for (r = 0; r < n; r++)
-        {
-            s32 w = 0, h = 0;
-
-            if (portVideoResGet(r, &w, &h) && w == resW && h == resH)
-            {
-                portVideoResApply(r);
-                break;
-            }
-        }
-    }
-    portSheetPendingClear();
-}
-
-/* THE STYLE ROW'S 13 POSITIONS <-> input_pc.c's stored code: -1 auto,
- * 0..3 = 1.1 .. 1.4, 4..7 = 2.1 .. 2.4 as controller 1, 8..11 = the same as
- * controller 2 ("2.1p2"). Menu: 0 auto, 1..4 the 1.x, then 5 = 2.1 p1,
- * 6 = 2.1 p2, 7 = 2.2 p1 ... 12 = 2.4 p2. */
-static s32 portSheetStyleMenu(s32 code)
-{
-    if (code < 0) return 0;
-    if (code < 4) return code + 1;
-    if (code < 8) return 5 + (code - 4) * 2;
-    if (code < 12) return 6 + (code - 8) * 2;
-    return 0;
-}
-
-static s32 portSheetStyleCode(s32 menu)
-{
-    if (menu <= 0) return -1;
-    if (menu <= 4) return menu - 1;
-    return ((menu - 5) & 1) ? 8 + (menu - 6) / 2 : 4 + (menu - 5) / 2;
-}
-
-/** 1 = the row is drawn dim and takes no input: the x.x style while the
- * port is driving the pad (the styles are not what is running then). */
-static s32 portSheetRowDisabled(s32 row)
-{
-    extern s32 portInputDeviceIsRaphnet(s32 dev);
-    s32 kind;
-
-    if (row < 0 || row >= port_sheet_rows)
-    {
-        return 0;
-    }
-    kind = port_sheet_row_kind[row];
-    if (kind == SHROW_CTRLSTYLE && !portBindModeIsN64(port_sheet_bind_dev))
-    {
-        return 1;
-    }
-    if (kind == SHROW_OPT && port_sheet_row_opt[row] >= 0 && portSheetClassicShownOn())
-    {   /* Classic Mode greys out the rows it forces, from the moment it is
-         * picked (while the forced values are still pending), so they can't be
-         * edited out from under the preset before APPLY CHANGES. */
-        if (portClassicOwns(portOptKey(port_sheet_row_opt[row])))
-        {
-            return 1;
-        }
-    }
-    if (portInputDeviceIsRaphnet(port_sheet_bind_dev))
-    {   /* A raphnet raw slot passes true N64 poll data through 1:1
-         * (STICKMODE_RAW in input_pc.c), so it cannot be rebound or deadzoned
-         * and these rows are dimmed rather than hidden; Rebind Controller stays
-         * available but only shows the Control Style row. */
-        if (kind == SHROW_GOSHEET && port_sheet_row_bind[row] == PORT_SHEET_CTLGENERAL)
-        {
-            return 1;
-        }
-        if (kind == SHROW_OPT && port_sheet_row_opt[row] >= 0)
-        {
-            const char *k = portOptKey(port_sheet_row_opt[row]);
-
-            if (strcmp(k, "deadzone") == 0 || strcmp(k, "deadzone_look") == 0 || strcmp(k, "trigger_threshold") == 0
-                || strcmp(k, "stick_scale") == 0)
-            {
-                return 1;
-            }
-        }
-    }
-    return 0;
-}
-
-/** The value column: the pending pick (red) if there is one, else what is live. */
-static const char *portSheetValueText(s32 row, s32 *colour)
-{
-    s32 pend = portSheetPending(row);
-
-    *colour = 0xFF;
-    if (portSheetRowDisabled(row))
-    {
-        *colour = PORT_SHEET_COL_DIM;
-    }
-    if (pend >= 0)
-    {
-        *colour = PORT_SHEET_COL_PENDING;
-        return portSheetListTextAt(row, pend);
-    }
-    if (port_sheet_row_kind[row] == SHROW_SAVELAYOUT)
-    {
-        return (portInputDeviceCount() > 1) ? "Press A\n" : "No Pad\n";
-    }
-    if (port_sheet_row_kind[row] == SHROW_MANAGELAYOUT)
-    {
-        return "\n";   /* an action, not a value */
-    }
-    if (port_sheet_row_kind[row] == SHROW_PLAYERPICK)
-    {   /* the device is the line under it (SHROW_DEVNAME) */
-        return "\n";
-    }
-    if (port_sheet_row_kind[row] == SHROW_GOBINDS || port_sheet_row_kind[row] == SHROW_GOSHEET
-        || port_sheet_row_kind[row] == SHROW_DEVNAME || port_sheet_row_kind[row] == SHROW_RESETBINDS)
-    {
-        return "\n";   /* a page, not a value, so no "press A" text */
-    }
-    if (port_sheet_row_kind[row] == SHROW_BINDDEV)
-    {
-        extern s32 portInputAssignActive(void);
-
-        return "\n";   /* the name (or the prompt) is the line under it, SHROW_DEVNAME */
-    }
-    if (port_sheet_row_kind[row] == SHROW_BINDMODE)
-    {   /* no longer gated on what the device looks like - see
-         * portBindModeCanN64 in port_watchpages.c */
-        return portBindModeIsN64(port_sheet_bind_dev) ? "N64\n" : "Port\n";
-    }
-    if (port_sheet_row_kind[row] == SHROW_CTRLSTYLE)
-    {   /* Rare's own control style names; the 2.x styles appear twice, where P1 / P2 says whether
-         * this pad is controller 1 or controller 2 of the pair. */
-        static const char *const name[13] = {
-            "Auto\n",
-            "1.1 Honey\n", "1.2 Solitaire\n", "1.3 Kissy\n", "1.4 Goodnight\n",
-            "2.1 Plenty P1\n", "2.1 Plenty P2\n", "2.2 Galore P1\n", "2.2 Galore P2\n",
-            "2.3 Domino P1\n", "2.3 Domino P2\n", "2.4 Goodhead P1\n", "2.4 Goodhead P2\n"
-        };
-        const s32 v = portSheetStyleMenu(portInputDeviceStyleGet(port_sheet_bind_dev));
-
-        return name[(v >= 0 && v <= 12) ? v : 0];
-    }
-    if (port_sheet_row_kind[row] == SHROW_BIND)
-    {
-        if (portBindCapturingRow(port_sheet_row_bind[row]))
-        {
-            *colour = PORT_SHEET_COL_PENDING;
-            return "Press a Key\n";
-        }
-        return portBindValueText(port_sheet_bind_dev, port_sheet_row_bind[row]);
-    }
-    if (port_sheet_row_kind[row] == SHROW_DELLAYOUT)
-    {   /* only one a player made: the shipped layouts are ours, and deleting
-         * the one a pad is using would strand it on nothing */
-        const s32 i = portSheetDelLayoutIdx();
-
-        if (portInputDeviceCount() <= 1)
-        {
-            return "No Pad\n";
-        }
-        if (i < 0)
-        {
-            *colour = PORT_SHEET_COL_DIM;
-            return "Built In\n";
-        }
-        return "Press A\n";
-    }
-    if (port_sheet_row_kind[row] == SHROW_LAYOUT)
-    {
-        static char text[72];
-        const s32 i = portSheetListLive(row);
-
-        if (portInputDeviceCount() <= 1)
-        {
-            return "No Pad\n";
-        }
-        sprintf(text, "%s\n", (i >= 0) ? portInputLayoutName(i) : "Default");
-        return text;
-    }
-    if (port_sheet_row_kind[row] == SHROW_XHAIR)
-    {
-        const s32 i = portSheetListLive(row);
-
-        return (i >= 0) ? port_xhair_name[i] : "Custom\n";
-    }
-    if (port_sheet_row_kind[row] == SHROW_RES)
-    {
-        return portSheetResLocked() ? "Display\n" : portSheetResText(portVideoResCurrent());
-    }
-    if (!portOptAvailable(port_sheet_row_opt[row]))
-    {
-        *colour = PORT_SHEET_COL_DIM;
-    }
-    return portOptValueText(port_sheet_row_opt[row]);
-}
-
-static const char *portSheetLabel(s32 row)
-{
-    if (port_sheet_row_kind[row] == SHROW_LAYOUT) return "Bind Config\n";
-    if (port_sheet_row_kind[row] == SHROW_SAVELAYOUT) return "Save This Layout\n";
-    if (port_sheet_row_kind[row] == SHROW_DELLAYOUT) return "Delete This Layout\n";
-    if (port_sheet_row_kind[row] == SHROW_MANAGELAYOUT) return "Manage Config\n";
-    if (port_sheet_row_kind[row] == SHROW_PLAYERPICK)
-    {
-        static char text[16];
-        sprintf(text, "Player %d\n", (s32) (port_sheet_row_bind[row] + 1));
-        return text;
-    }
-    if (port_sheet_row_kind[row] == SHROW_GOBINDS)
-    {   /* the keyboard is not a controller */
-        return (port_sheet_bind_dev == 0) ? "Rebind Inputs\n" : "Rebind Controller\n";
-    }
-    if (port_sheet_row_kind[row] == SHROW_GOSHEET) return portSheetPageLabel(port_sheet_row_bind[row]);
-    if (port_sheet_row_kind[row] == SHROW_BINDDEV) return "Input Device\n";
-    if (port_sheet_row_kind[row] == SHROW_RESETBINDS) return "Reset to Default\n";
-    if (port_sheet_row_kind[row] == SHROW_DEVNAME)
-    {   /* the device, or the assign prompt while one is armed; cut to the tabs.
-         * bind = the player it names on the Control sheet, -1 = the page's own */
-        extern s32 portInputAssignActive(void);
-        const s32 q = port_sheet_row_bind[row];
-
-        extern s32 portInputSlotDevice(s32 slot);   /* input_pc.c: -1 = nothing in that slot */
-
-        if (q >= 0)
-        {   /* the Control sheet: each player's own device (the prompt is on the player's page) */
-            if (q > 0 && portInputSlotDevice(q) <= 0)
-            {   /* NO INPUT: players 2-4 have only the pad in
-                 * their own slot; the keyboard is player 1's, so an empty slot
-                 * is no input, not "Mouse and Keyboard" */
-                return "No Input\n";
-            }
-            return portSheetFitText(portInputDeviceLabel((q < 4) ? port_sheet_bind_dev_p[q] : 0), PORT_SHEET_DEVNAME_MAXW);
-        }
-        if (!portInputAssignActive() && port_sheet_player > 0 && portInputSlotDevice(port_sheet_player) <= 0)
-        {
-            return "No Input\n";   /* as on the Control sheet */
-        }
-        return portSheetFitText(portInputAssignActive() ? "Press a Button on the Device\n"
-                                                        : portInputDeviceLabel(port_sheet_bind_dev),
-                                PORT_SHEET_DEVNAME_MAXW);
-    }
-    if (port_sheet_row_kind[row] == SHROW_BINDMODE) return "Input Mode\n";
-    if (port_sheet_row_kind[row] == SHROW_CTRLSTYLE) return "Control Style\n";
-    if (port_sheet_row_kind[row] == SHROW_BIND) return portBindLabel(port_sheet_bind_dev, port_sheet_row_bind[row]);
-    if (port_sheet_row_kind[row] == SHROW_XHAIR) return "Crosshair Colour\n";
-    if (port_sheet_row_kind[row] == SHROW_RES) return "Resolution\n";
-    if (port_sheet_row_kind[row] == SHROW_OPT && port_sheet_row_label[row] != NULL) return port_sheet_row_label[row];
-    return portOptLabel(port_sheet_row_opt[row]);
-}
-
-/* ---- THE ON-SCREEN KEYBOARD is port_osk.c: one keyboard for every screen,
- * centred and drawn over everything (menu_jump_constructor_handler). What
- * stays here is the stick's stepping feel, which the Player Options panels
- * share with it. */
-#define PORT_OSK_STICK_DEAD   18   /* of 70: a deliberate push, not a lean */
-#define PORT_OSK_STICK_FULL   70
-#define PORT_OSK_REPEAT_FIRST 0.34f /* held: the pause before it starts repeating */
-#define PORT_OSK_REPEAT_SLOW  0.24f /* a push just past the deadzone */
-#define PORT_OSK_REPEAT_FAST  0.07f /* a push to the rim */
-
-/**
- * Which way a player's stick is pushed right now (0 = deadzone, else 1 right 2
- * left 3 down 4 up). A button step marks the push as already seen, because W A
- * S D are bound to both the C buttons and the stick, and one key press would
- * otherwise step two or three times.
- */
-static s32 portNavStickDir(s32 player)
-{
-    const s32 rawX = joyGetStickX(player);
-    const s32 rawY = joyGetStickY(player);
-    const s32 magX = (rawX < 0) ? -rawX : rawX;
-    const s32 magY = (rawY < 0) ? -rawY : rawY;
-
-    if (((magX < magY) ? magY : magX) <= PORT_OSK_STICK_DEAD)
-    {
-        return 0;
-    }
-    return (magX < magY) ? ((rawY > 0) ? 4 : 3) : ((rawX > 0) ? 1 : 2);
-}
-
-/* a name the menus save to a file: not '|' (the files' separator) nor '#'
- * (their comment mark) */
-static s32 frontOskNameChar(char c)
-{
-    return c != '|' && c != '#';
-}
-
-/* the keyboard, for player 1, asking for a name */
-static void frontOskAsk(const char *title, const char *start)
-{
-    PortOskRequest ask;
-
-    memset(&ask, 0, sizeof(ask));
-    ask.title = title;
-    ask.start = start;
-    ask.maxLen = 21;   /* more than the field shows: it scrolls */
-    ask.allow = frontOskNameChar;
-    ask.pad = PLAYER_1;
-    portOskOpen(&ask);
-}
-
-/* ---- the list ---- */
-
-/* The watch's scroll rule (portWatchDropScrollFollow, PORTWATCH_DROP_MARGIN):
- * keep two entries visible on either side of the highlight, so it stops on the
- * third row from an edge and the list scrolls under it (pad and keys only; the
- * mouse hovers and the wheel scrolls directly). */
-#define PORT_SHEET_LIST_MARGIN 2
-
-static void portSheetListScrollFollow(void)
-{
-    const s32 count = portSheetListCount(port_sheet_list_row);
-    /* a window too short to hold a margin both sides and a row between them
-     * (it never is today - a list only scrolls past thirteen) gets a smaller one */
-    const s32 margin = (port_sheet_list_vis > PORT_SHEET_LIST_MARGIN * 2) ? PORT_SHEET_LIST_MARGIN
-                                                                        : (port_sheet_list_vis - 1) / 2;
-
-    if (port_sheet_list_idx - margin < port_sheet_list_scroll)
-    {
-        port_sheet_list_scroll = port_sheet_list_idx - margin;
-    }
-    else if (port_sheet_list_idx + margin >= port_sheet_list_scroll + port_sheet_list_vis)
-    {
-        port_sheet_list_scroll = port_sheet_list_idx + margin - port_sheet_list_vis + 1;
-    }
-    if (port_sheet_list_scroll > count - port_sheet_list_vis) port_sheet_list_scroll = count - port_sheet_list_vis;
-    if (port_sheet_list_scroll < 0) port_sheet_list_scroll = 0;
-}
-
-/**
- * Open the row's list. The window is as tall as the sheet allows (every
- * slot line, thirteen), and it is parked so the entry in use lands on the
- * row's own line where it can - the watch's anchor rule - scrolling the
- * contents rather than moving the window.
- */
-static void portSheetListOpen(s32 row, s32 slot)
-{
-    const s32 count = portSheetListCount(row);
-    const s32 rowy = portSheetSlotY(slot);
-    const s32 ymax = PORT_SHEET_LAST_Y; /* the sheet's last line, either layout */
-    s32 live;
-    s32 top;
-    s32 at;
-
-    if (count <= 0)
-    {
-        return;
-    }
-    portSheetRampEnd();
-    live = portSheetPending(row);
-    if (live < 0) live = portSheetListLive(row);
-    if (live < 0 && port_sheet_row_kind[row] == SHROW_OPT)
-    {
-        live = portOptValueIndexNear(port_sheet_row_opt[row], 0);   /* 165 opens on 180, never on Hardware */
-    }
-    if (live < 0) live = 0;
-    port_sheet_list_row = row;
-    port_sheet_list_slot = slot;
-    port_sheet_list_vis = (count < PORT_SHEET_LIST_LINES) ? count : PORT_SHEET_LIST_LINES;
-    port_sheet_list_idx = live;
-    top = rowy - live * PORT_SHEET_ROW_PITCH;
-    if (top > ymax - (port_sheet_list_vis - 1) * PORT_SHEET_ROW_PITCH)
-    {
-        top = ymax - (port_sheet_list_vis - 1) * PORT_SHEET_ROW_PITCH;
-    }
-    if (top < PORT_SHEET_ROW_Y0)
-    {
-        top = PORT_SHEET_ROW_Y0;
-    }
-    at = (rowy - top) / PORT_SHEET_ROW_PITCH;
-    if (at < 0) at = 0;
-    if (at > port_sheet_list_vis - 1) at = port_sheet_list_vis - 1;
-    port_sheet_list_scroll = live - at;
-    port_sheet_list_top = top;
-    portSheetListScrollFollow();
-    port_sheet_list_anim = 0.0f;
-    port_sheet_list_closing = FALSE;
-}
-
-static void portSheetListClose(void)
-{
-    if (port_sheet_list_row >= 0)
-    {
-        port_sheet_list_closing = TRUE;
-    }
-}
-
-static void portSheetListCloseNow(void)
-{
-    port_sheet_list_row = -1;
-    port_sheet_list_closing = FALSE;
-    port_sheet_list_anim = 0.0f;
-}
-
-/** The CRT switch-on, advanced once per 60 Hz field banked here from
-  * portTickDelta; closing runs it back down and then the list is gone.
- * Not portWatchMenuField(): only MoveBond advances that, so in the frontend it
- * is often stale (0), and the list would never draw yet still own the sheet's
- * input. */
-static void portSheetListAnimTick(void)
-{
-    static f32 field;   /* fields banked, the bondview2.c accumulator's rule */
-
-    if (port_sheet_list_row < 0)
-    {
-        return;
-    }
-    field += portTickDelta;
-    if (field > 4.0f) field = 4.0f;
-    /* EVERY whole field banked: at Max FPS 30 a tick carries two, and
-     * spending one per tick ran the animation at half speed */
-    while (field >= 1.0f)
-    {
-        field -= 1.0f;
-        if (!port_sheet_list_closing)
-        {
-            port_sheet_list_anim += (port_sheet_list_anim < 1.0f) ? PORT_SHEET_ANIM_W : PORT_SHEET_ANIM_H;
-            if (port_sheet_list_anim > 2.0f) port_sheet_list_anim = 2.0f;
-        }
-        else
-        {
-            port_sheet_list_anim -= (port_sheet_list_anim > 1.0f) ? PORT_SHEET_ANIM_H : PORT_SHEET_ANIM_W;
-            if (port_sheet_list_anim <= 0.0f)
-            {
-                portSheetListCloseNow();
-                field = 0.0f;
-                return;
-            }
-        }
-    }
-}
-
-/** The open list's box: x0/y0 of its first entry, its width, entries shown. */
-static void portSheetListBox(s32 *x0, s32 *y0, s32 *w, s32 *vis)
-{
-    const s32 count = portSheetListCount(port_sheet_list_row);
-    s32 wid = 0;
-    s32 i;
-
-    for (i = 0; i < count; i++)
-    {
-        s32 th = 0, tw = 0;
-        textMeasure(&th, &tw, (char *) portSheetListTextAt(port_sheet_list_row, i), ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        if (tw > wid) wid = tw;
-    }
-    wid += PORT_SHEET_LIST_PAD * 2;
-    if (count > port_sheet_list_vis)
-    {
-        wid += 8; /* a gutter for the more-above / more-below marks */
-    }
-    *x0 = PORT_SHEET_VALUE_X - PORT_SHEET_LIST_PAD;
-    *y0 = port_sheet_list_top;
-    *w = wid;
-    *vis = port_sheet_list_vis;
-}
-
-/** The heading. The two CONTROL sub-pages say WHOSE controls they are - one
- * "PLAYER" on four identical-looking pages would be a good way to rebind the
- * wrong pad. */
-static const char *portSheetTitle(void)
-{
-    static char text[24];
-
-    if (port_sheet_kind == PORT_SHEET_PLAYER)
-    {
-        sprintf(text, "PLAYER %d\n", (s32) (port_sheet_player + 1));
-        return text;
-    }
-    if (port_sheet_kind == PORT_SHEET_BINDS)
-    {
-        sprintf(text, "P%d REBIND\n", (s32) (port_sheet_player + 1));
-        return text;
-    }
-    return port_sheet_title[port_sheet_kind];
-}
-
-/** Back to the Options folder, pending picks thrown away, the pad cursor on the row (or the tab) that opened this sheet.
- * tohub: PREVIOUS / B off a page that a hub opened goes back to that hub; the OPTIONS tab (FALSE) goes to the folder's rows. */
-static void portSheetLeave(s32 tohub)
-{
-    s32 root;
-
-    portOskClose();
-    portSheetEditEnd(TRUE);
-    portSheetPendingClear();
-    portSheetListCloseNow();
-    /* the OPTIONS tab leaves from any depth: the folder row is the chain's
-     * ROOT, not this sub-sheet */
-    root = (port_sheet_depth > 0) ? port_sheet_parent[0] : port_sheet_kind;
-    if (root == PORT_SHEET_MPOPTS)
-    {   /* opened from the MP setup screen, not the folder: back there, onto
-         * the row that opened it (its band starts at 0x105) */
-        frontChangeMenu(MENU_MP_OPTIONS, FALSE);
-        if (frontCursorSnapAllowed())
-        {
-            cursor_h_pos = 126.0f;
-            cursor_v_pos = (f32) (0x105 + 6);
-        }
-        return;
-    }
-    if (port_options_hub >= 0 && tohub)
-    {
-        port_options_keep_hub = TRUE;   /* init_menu1B keeps the hub */
-    }
-    else if (port_options_hub >= 0)
-    {
-        root = port_options_hub;        /* the folder row is the hub's own */
-        port_options_hub = -1;
-    }
-    frontChangeMenu(MENU_PORT_OPTIONS, FALSE);
-    {   /* back onto the folder row that opened this sheet. Not
-         * setCursorPOSforMode: that is the Files menu's 0x20 pitch. */
-        s32 r;
-
-        for (r = 0; r < portOptionsRowCount() && portOptionsRowKind(r) != root; r++)
-        {
-        }
-        if (r < portOptionsRowCount())
-        {
-            if (frontCursorSnapAllowed())
-            {
-                cursor_h_pos = 126.0f;
-                cursor_v_pos = (f32) (PORT_OPTIONS_ROW_Y0 + r * PORT_OPTIONS_ROW_PITCH + 6);
-            }
-            return;
-        }
-    }
-    if (frontCursorSnapAllowed())
-    {
-        cursor_h_pos = NEXTTAB_CURSOR_HPOS;
-        cursor_v_pos = STARTTAB_TEXT_HALF;
-    }
-}
-
-/* B went down on a bind row: the page backs out on release, so a hold can
- * unbind instead. Cleared whenever a capture, dialog or keyboard took the
- * tick in between, and when the page opens, so a stale wait never backs
- * out later. */
-static s32 port_sheet_bwait;
-static s32 port_sheet_bunbound;     /* ...and the hold unbound, so no back */
-static s32 port_sheet_bwait_live;   /* the previous tick reached the B check */
-
-void init_menu1C_portsheet(void)
-{
-    port_sheet_bwait = FALSE;
-    port_sheet_bwait_live = FALSE;
-    tab_next_selected = FALSE;
-    tab_prev_selected = FALSE;
-    tab_prev_highlight = FALSE;
-    tab_next_highlight = FALSE;
-    tab_start_highlight = FALSE;
-    port_sheet_highlighted = -1;
-    portSheetPendingClear();
-    portOskClose();
-    portSheetEditEnd(TRUE);
-    portSheetListCloseNow();
-    {   /* a Delete pressed before the sheet showed is not for its rows */
-        extern s32 portVideoDeleteEdge(void);
-        (void) portVideoDeleteEdge();
-    }
-    /* nor are wheel notches banked in a match or on the MP setup screen: the
-     * first tick stepped (and saved) whatever row the cursor sat on */
-    (void) portMouseWheelSteps();
-    port_sheet_depth = 0;   /* opened from the folder: nothing above this one */
-    portSheetSeedDevices();
-    portSheetBuild(port_sheet_kind);
-    {   /* GE_OSK=1: open the on-screen keyboard as the CONTROL sheet opens, so a
-         * capture run can photograph it without steering to the row first.
-         * Never set in gemp.ini. */
-        extern char *getenv(const char *);
-        const char *e = getenv("GE_OSK");
-
-        if (e != NULL && e[0] != '0' && port_sheet_kind == PORT_SHEET_CONTROL)
-        {   /* GE_OSKTEXT seeds the field, so a capture can photograph a full
-             * name without driving twelve key presses to get one */
-            const char *seed = getenv("GE_OSKTEXT");
-
-            frontOskAsk("SAVE LAYOUT AS", (seed != NULL) ? seed : "");
-        }
-    }
-    load_walletbond();
-}
-
-/* Seed each player's device by slot (player 1 the keyboard, the rest their own
- * pad if plugged in), not by device number, which only lines up when every
- * lower slot is busy. Player 1 shows its pad only once the player picks it
- * (p1_view), and this is re-run after an assign since a pad can move between
- * slots. */
-static void portSheetSeedDevices(void)
-{
-    extern s32 portInputDeviceSlot(s32 dev);
-    extern s32 portInputP1ViewPad(void);
-    const s32 ndev = portInputDeviceCount();
-    s32 q, d;
-
-    for (q = 0; q < 4; q++)
-    {
-        port_sheet_bind_dev_p[q] = 0;
-        for (d = 1; (q > 0 || portInputP1ViewPad()) && d < ndev; d++)
-        {
-            if (portInputDeviceSlot(d) == q)
-            {
-                port_sheet_bind_dev_p[q] = d;
-                break;
-            }
-        }
-    }
-}
-
-void update_menu1C_portsheet(void)
-{
-    return;
-}
-
-/* A pad's D-pad navigates the sheet: on Pro / Standard layouts it arrives as
- * digital Move and no longer moves the crosshair. Once a tick, returns -1 / 0 /
- * +1 per axis (y up): a step on the press, then repeats while held (0.4 s, then
- * every 0.1 s, in 60 Hz fields). */
-static void portSheetDpadStep(s32 *sx, s32 *sy)
-{
-    extern s32 portInputPadDigMoveP1(s32 *dx, s32 *dy) __attribute__((weak)); /* input_pc.c */
-    static s32 prev[2];
-    static f32 held[2];
-    s32 d[2] = { 0, 0 };
-    s32 out[2] = { 0, 0 };
-    s32 a;
-
-    if (portInputPadDigMoveP1 != NULL)
-    {
-        portInputPadDigMoveP1(&d[0], &d[1]);
-    }
-    for (a = 0; a < 2; a++)
-    {
-        if (d[a] != 0 && d[a] != prev[a])
-        {
-            out[a] = d[a];
-            held[a] = 0.0f;
-        }
-        else if (d[a] != 0)
-        {
-            held[a] += g_GlobalTimerDelta;
-            if (held[a] >= 24.0f)
-            {
-                out[a] = d[a];
-                held[a] -= 6.0f;
-            }
-        }
-        prev[a] = d[a];
-    }
-    *sx = out[0];
-    *sy = out[1];
-}
-
-/* ---- SETTING HELP: the box along the sheet's foot ---------------------- */
-extern const char *portOptHelp(const char *key);   /* port_option_help.c */
-static f32 port_sheet_help_anim;   /* the list's CRT switch-on, 0..2, restarted when the box appears */
-
-/** The key port_option_help.c files a row under; row -1 is APPLY CHANGES. */
-static const char *portSheetHelpKey(s32 row)
-{
-    if (row == -1)
-    {
-        return "@apply";
-    }
-    switch (port_sheet_row_kind[row])
-    {
-        case SHROW_OPT:          return portOptKey(port_sheet_row_opt[row]);
-        case SHROW_RES:          return "@resolution";
-        case SHROW_XHAIR:        return "crosshair_color";
-        case SHROW_BINDDEV:      return "@input_device";
-        case SHROW_GOBINDS:      return "@rebind";
-        case SHROW_PLAYERPICK:   return "@player";
-        case SHROW_BINDMODE:     return "@bind_mode";
-        case SHROW_CTRLSTYLE:    return "@control_style";
-        case SHROW_LAYOUT:       return "@bind_config";
-        case SHROW_MANAGELAYOUT: return "@manage_config";
-        case SHROW_RESETBINDS:   return "@reset_binds";
-        case SHROW_BIND:         return "@bind";
-        case SHROW_GOSHEET:
-            switch (port_sheet_row_bind[row])
-            {
-                case PORT_SHEET_MOUSEKB:    return "@page_mousekb";
-                case PORT_SHEET_PAD:        return "@page_pad";
-                case PORT_SHEET_CTLGENERAL: return "@page_ctlgeneral";
-                case PORT_SHEET_GENERAL:    return "@page_general";
-                case PORT_SHEET_HUD:        return "@page_hud";
-                case PORT_SHEET_PORTOPTS:   return "@page_portopts";
-                case PORT_SHEET_VIDEO:      return "@page_video";
-                case PORT_SHEET_AUDIO:      return "@page_audio";
-            }
-            break;
-    }
-    return NULL;
-}
-
-/** The highlighted row's help line, NULL = no box: the row the open list or
- * edit belongs to, else the one under the cursor (never a tab). */
-static const char *portSheetHelpText(void)
-{
-    s32 row;
-
-    if (!portSheetHelpOn() || port_sheet_kind == PORT_SHEET_CREDITS || portOskIsOpen() || portDlgIsOpen()
-        || portBindCaptureActive())
-    {
-        return NULL;
-    }
-    if (port_sheet_list_row >= 0)
-    {
-        row = port_sheet_list_row;
-    }
-    else if (port_sheet_edit_row >= 0)
-    {
-        row = port_sheet_edit_row;
-    }
-    else if (port_sheet_highlighted >= 0 && !tab_prev_highlight && !tab_next_highlight && !tab_start_highlight)
-    {
-        row = portSheetSlotRow(port_sheet_highlighted);
-    }
-    else
-    {
-        return NULL;
-    }
-    if (row == -2)
-    {
-        return NULL;
-    }
-    {   /* GE_HELPTEXT=<text>: capture harness, never gemp.ini - a long line to show the small font */
-        extern char *getenv(const char *);
-        const char *e = getenv("GE_HELPTEXT");
-
-        if (e != NULL && e[0] != '\0')
-        {
-            return e;
-        }
-    }
-    return portOptHelp(portSheetHelpKey(row));
-}
-
-/** The box's switch-on, in 60 Hz fields like the list's; it restarts each time the box appears. */
-static void portSheetHelpTick(void)
-{
-    static f32 field;
-
-    if (portSheetHelpText() == NULL)
-    {
-        port_sheet_help_anim = 0.0f;
-        field = 0.0f;
-        return;
-    }
-    field += portTickDelta;
-    if (field > 4.0f) field = 4.0f;
-    while (field >= 1.0f)
-    {
-        field -= 1.0f;
-        port_sheet_help_anim += (port_sheet_help_anim < 1.0f) ? PORT_SHEET_ANIM_W : PORT_SHEET_ANIM_H;
-        if (port_sheet_help_anim > 2.0f) port_sheet_help_anim = 2.0f;
-    }
-}
-
-/**
- * The drop-down list's panel: a dark edge round opaque paper, and its CRT
- * switch-on (anim 0..1 a line grows from the centre, 1..2 it opens).
- * Fill rects are lower-right exclusive.
- */
-static Gfx *portSheetDrawPanel(Gfx *DL, s32 bx0, s32 by0, s32 bx1, s32 by1, f32 anim)
-{
-    const f32 aw = (anim < 1.0f) ? anim : 1.0f;
-    const f32 ah = (anim > 1.0f) ? anim - 1.0f : 0.0f;
-    const s32 cx = (bx0 + bx1) / 2;
-    const s32 cy = (by0 + by1) / 2;
-
-    {   /* the animated size as a WIDTH placed about the centre, not two
-         * halves: at full size it is exactly the box above, odd or even */
-        const s32 curw = (s32) ((f32) (bx1 - bx0) * aw);
-        s32 curh = (s32) ((f32) (by1 - by0) * ah);
-
-        if (curh < 2) curh = 2;
-        bx0 = cx - (bx1 - bx0) / 2 + ((bx1 - bx0) - curw) / 2;
-        bx1 = bx0 + curw;
-        by0 = cy - (by1 - by0) / 2 + ((by1 - by0) - curh) / 2;
-        by1 = by0 + curh;
-    }
-    if (bx1 - bx0 < 2)
-    {
-        return DL;
-    }
-    DL = microcode_constructor_related_to_menus(DL, bx0, by0, bx1, by1, PORT_SHEET_COL_LIST_EDGE);
-    if (bx1 - bx0 > 4 && by1 - by0 > 4)
-    {
-        DL = microcode_constructor_related_to_menus(DL, bx0 + 1, by0 + 1, bx1 - 1, by1 - 1, PORT_SHEET_COL_LIST_BG);
-    }
-    DL = microcode_constructor(DL);
-    return DL;
-}
-
-#define PORT_SHEET_HELP_LINE 80
-/** Word-wrap `text` to the box in one font; returns the lines it needs (more
- * than `maxlines` = it does not fit, and only the first `maxlines` are kept). */
-static s32 portSheetHelpWrap(const char *text, s32 small, s32 maxlines, char out[][PORT_SHEET_HELP_LINE])
-{
-    const s32 maxw = PORT_SHEET_HELP_X1 - 1 - PORT_SHEET_LIST_PAD - PORT_SHEET_LABEL_X;
-    struct fontchar *chars = small ? ptrFontBankGothicChars : ptrFontZurichBoldChars;
-    struct font *font = small ? ptrFontBankGothic : ptrFontZurichBold;
-    char cur[PORT_SHEET_HELP_LINE];
-    char cand[PORT_SHEET_HELP_LINE + 2];
-    s32 n = 0;
-
-    cur[0] = '\0';
-    while (*text != '\0')
-    {
-        s32 len = 0;
-        s32 h = 0, w = 0;
-
-        while (*text == ' ') text++;
-        while (text[len] != '\0' && text[len] != ' ') len++;
-        if (len == 0)
-        {
-            break;
-        }
-        snprintf(cand, sizeof(cand) - 1, "%s%s%.*s", cur, (cur[0] != '\0') ? " " : "", (int) len, text);
-        strcat(cand, "\n");
-        textMeasure(&h, &w, cand, chars, font, 0);
-        if (w <= maxw || cur[0] == '\0')
-        {
-            cand[strlen(cand) - 1] = '\0';
-            snprintf(cur, sizeof(cur), "%s", cand);
-        }
-        else
-        {
-            if (n < maxlines)
-            {
-                snprintf(out[n], PORT_SHEET_HELP_LINE - 1, "%s", cur);
-            }
-            n++;
-            snprintf(cur, sizeof(cur), "%.*s", (int) len, text);
-        }
-        text += len;
-    }
-    if (cur[0] != '\0')
-    {
-        if (n < maxlines)
-        {
-            snprintf(out[n], PORT_SHEET_HELP_LINE - 1, "%s", cur);
-        }
-        n++;
-    }
-    return n;
-}
-
-/** The help box: the highlighted row's line, in the list's panel, on every folder sheet. */
-static Gfx *portSheetDrawHelp(Gfx *DL)
-{
-    char lines[PORT_SHEET_HELP_SMALL_LINES][PORT_SHEET_HELP_LINE];
-    const char *text = portSheetHelpText();
-    s32 small = FALSE;
-    s32 n, pitch, i, y;
-
-    if (text == NULL)
-    {
-        return DL;
-    }
-    DL = portSheetDrawPanel(DL, PORT_SHEET_HELP_X0, PORT_SHEET_HELP_Y0, PORT_SHEET_HELP_X1, PORT_SHEET_HELP_Y1,
-                            port_sheet_help_anim);
-    if (port_sheet_help_anim < 2.0f)
-    {
-        return DL;   /* still switching on: the shell only */
-    }
-    n = portSheetHelpWrap(text, FALSE, PORT_SHEET_HELP_LINES, lines);
-    pitch = PORT_SHEET_HELP_PITCH;
-    if (n > PORT_SHEET_HELP_LINES)
-    {   /* too long for the sheet's font: the watch's small one */
-        small = TRUE;
-        n = portSheetHelpWrap(text, TRUE, PORT_SHEET_HELP_SMALL_LINES, lines);
-        pitch = PORT_SHEET_HELP_SMALL_PITCH;
-        if (n > PORT_SHEET_HELP_SMALL_LINES)
-        {   /* still too long: cut the last line */
-            char *last = lines[PORT_SHEET_HELP_SMALL_LINES - 1];
-            s32 len = (s32) strlen(last);
-
-            n = PORT_SHEET_HELP_SMALL_LINES;
-            for (; len > 0; len--)
-            {
-                char cut[PORT_SHEET_HELP_LINE + 8];
-                s32 h = 0, w = 0;
-
-                snprintf(cut, sizeof(cut), "%.*s...\n", (int) len, last);
-                textMeasure(&h, &w, cut, ptrFontBankGothicChars, ptrFontBankGothic, 0);
-                if (w <= PORT_SHEET_HELP_X1 - 1 - PORT_SHEET_LIST_PAD - PORT_SHEET_LABEL_X)
-                {
-                    snprintf(last, PORT_SHEET_HELP_LINE - 1, "%.*s...", (int) len, cut);
-                    break;
-                }
-            }
-        }
-    }
-    y = (PORT_SHEET_HELP_Y0 + PORT_SHEET_HELP_Y1) / 2 - (n * pitch) / 2;
-    for (i = 0; i < n; i++)
-    {
-        s32 x = PORT_SHEET_LABEL_X;
-        s32 ly = y + i * pitch;
-
-        strcat(lines[i], "\n");
-        DL = frontPrintText(DL, &x, &ly, lines[i], small ? ptrFontBankGothicChars : ptrFontZurichBoldChars,
-                            small ? ptrFontBankGothic : ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-    }
-    return DL;
-}
-
-void interface_menu1C_portsheet(void)
-{
-    const s32 bwaitlive = port_sheet_bwait_live;   /* before any early return */
-    extern s32 portVideoDeleteEdge(void);
-    s32 slot;
-    s32 row;
-    s32 press;
-    s32 wheel;
-    s32 del;
-    s32 page_back = FALSE;
-    s32 page_on = FALSE;
-    s32 leave = FALSE;
-    s32 dpx;
-    s32 dpy;
-    static f32 caphold;   /* player 1's hold while another pad's capture is armed */
-
-    viSetFovY(FOV_Y_F);
-    viSetAspect(ASPECT_RATIO_SD);
-    viSetZRange(100.0f, 10000.0f);
-    viSetUseZBuf(FALSE);
-
-    disable_all_switches(walletinst[0]);
-    set_item_visibility_in_objinstance(walletinst[0], SW_TABS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_BLANK, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_CLASSIFIED, 1);
-
-    portSheetListAnimTick();
-    portSheetHelpTick();
-    press = joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON);
-    wheel = portMouseWheelSteps();
-    portSheetDpadStep(&dpx, &dpy);   /* every tick, before any early return: it tracks the press edge */
-    port_sheet_bwait_live = FALSE;   /* set again only if this tick reaches the B check */
-    /* the Delete edge is read ONCE, here, every tick and before any early
-     * return: a press made while an assign, a dialog, the on-screen keyboard
-     * or a list owns the tick, or over a row that is not a bind, is spent
-     * now - never banked for the next bind row the cursor crosses */
-    del = portVideoDeleteEdge();
-    {   /* Hotplug under a device page: the page holds a device index, and a
-         * plug or unplug in a lower slot puts another player's pad behind it.
-         * When the slot behind an unchanged index moves, drop anything armed
-         * for the old pad and re-derive every player's device. */
-        extern s32 portInputDeviceSlot(s32 dev);
-        extern s32 portInputAssignActive(void);
-        static s32 lastDev = -1;
-        static s32 lastSlot = -2;
-        const s32 devpage = port_sheet_kind == PORT_SHEET_PLAYER || port_sheet_kind == PORT_SHEET_BINDS
-                         || port_sheet_kind == PORT_SHEET_PAD || port_sheet_kind == PORT_SHEET_MOUSEKB
-                         || port_sheet_kind == PORT_SHEET_CTLGENERAL;
-
-        if (devpage && port_sheet_bind_dev == lastDev && portInputDeviceSlot(port_sheet_bind_dev) != lastSlot
-            && !portInputAssignActive())
-        {
-            portBindCaptureCancel();
-            portSheetListCloseNow();
-            portOskClose();
-            portSheetSeedDevices();
-            portSheetBuild(port_sheet_kind);
-        }
-        lastDev = port_sheet_bind_dev;
-        lastSlot = portInputDeviceSlot(port_sheet_bind_dev);
-    }
-    if (port_sheet_swallow_press)
-    {   /* the key or button that just answered a device assign is still
-         * down: it must not confirm the row it was pressed over (which
-         * would arm the assign again). Swallow until everything is up. */
-        if (joyGetButtons(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON))
-        {
-            press = 0;
-        }
-        else
-        {
-            port_sheet_swallow_press = FALSE;
-        }
-    }
-
-    if (portBindCaptureActive())
-    {   /* An armed capture owns the tick, so the input being bound can't also
-         * confirm the row or steer the cursor off it. B cancels. */
-        const f32 hx = cursor_h_pos;
-        const f32 hy = cursor_v_pos;
-
-        if (del)
-        {   /* Delete while armed: unbind the row being bound */
-            const s32 r = (port_sheet_highlighted >= 0) ? portSheetSlotRow(port_sheet_highlighted) : -2;
-
-            portBindCaptureCancel();
-            if (r >= 0 && port_sheet_row_kind[r] == SHROW_BIND
-                && portBindUnbind(port_sheet_bind_dev, port_sheet_row_bind[r]))
-            {
-                sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-            }
-        }
-        else if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON))
-        {
-            portBindCaptureCancel();
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL); /* every other B on the sheet makes a sound
-                                                                                                * too */
-        }
-        else
-        {   /* When the capture listens to another pad, player 1's held button
-             * (the A that armed it, or the mouse) is counted here, since the
-             * engine only times the captured pad; on player 1's own pad this
-             * reads 0 and the engine's count is used. */
-            if (joyGetButtons(PLAYER_1, 0xFFFF))
-            {
-                caphold += g_GlobalTimerDelta;
-            }
-            else
-            {
-                caphold = 0.0f;
-            }
-            if (caphold >= 180.0f)
-            {
-                const s32 r = (port_sheet_highlighted >= 0) ? portSheetSlotRow(port_sheet_highlighted) : -2;
-
-                caphold = 0.0f;
-                portBindCaptureCancel();
-                if (r >= 0 && port_sheet_row_kind[r] == SHROW_BIND
-                    && portBindUnbind(port_sheet_bind_dev, port_sheet_row_bind[r]))
-                {
-                    sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-                }
-                port_sheet_swallow_press = TRUE;   /* the held button must not arm it again */
-            }
-            else
-            {
-                portBindCaptureTick();
-            }
-        }
-        frontUpdateControlStickPosition();
-        cursor_h_pos = hx;
-        cursor_v_pos = hy;
-        return;
-    }
-    caphold = 0.0f;
-
-    {   /* AN ARMED DEVICE ASSIGN OWNS THE TICK, like a bind capture: every
-         * pad is blanked while we listen, and the press that answers must
-         * not also confirm the row. The crosshair is pinned for the same
-         * reason. */
-        extern s32 portInputAssignActive(void);
-        extern s32 portInputAssignTick(void);
-        extern s32 portInputAssignTake(void);
-
-        if (portInputAssignActive())
-        {
-            const f32 hx = cursor_h_pos;
-            const f32 hy = cursor_v_pos;
-
-            if (portInputAssignTick())
-            {
-                const s32 dev = portInputAssignTake();
-
-                portSheetSeedDevices();   /* a pad may have moved between players */
-                port_sheet_swallow_press = TRUE;
-                if (dev >= 0)
-                {
-                    port_sheet_bind_dev = dev;
-                    sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-                }
-                portSheetBuild(port_sheet_kind);   /* the device's own pages and list */
-            }
-            frontUpdateControlStickPosition();
-            cursor_h_pos = hx;
-            cursor_v_pos = hy;
-            return;
-        }
-    }
-
-    if (portDlgIsOpen())
-    {   /* THE QUESTION OWNS THE TICK. Nothing under it moves - that is what
-         * makes it worth asking - so the sheet takes no input at all here. */
-        if (portDlgTick())
-        {
-            if (port_sheet_manage_open)
-            {   /* save / delete / cancel, by index; a two-answer box (no
-                 * user layout to delete) is save / cancel */
-                const s32 pick = portDlgPick();
-
-                port_sheet_manage_open = FALSE;
-                if (pick == 0)
-                {   /* seeded only with the player's OWN layout - a
-                     * shipped name would be cut to the field and saved as a
-                     * same-named user copy */
-                    frontOskAsk("SAVE CONFIG AS", (portSheetDelLayoutIdx() >= 0) ? portInputLayoutActive(PORT_SHEET_LAYOUT_DEV) : NULL);
-                }
-                else if (pick == 1 && port_sheet_del_idx >= 0)
-                {
-                    portInputLayoutDelete(port_sheet_del_idx);
-                    portSheetBuild(port_sheet_kind);   /* the bind config row's list changed */
-                }
-            }
-            else if (port_sheet_resetall_step != 0)
-            {
-                extern void portOptResetDefaults(void);   /* port_options.c */
-
-                if (!portDlgSaidYes())
-                {
-                    port_sheet_resetall_step = 0;
-                }
-                else if (port_sheet_resetall_step == 1)
-                {   /* asked twice: it puts back every setting on every page */
-                    port_sheet_resetall_step = 2;
-                    portDlgOpen("Are you sure?\n", "Yes\n", "No\n", 0);
-                }
-                else
-                {
-                    port_sheet_resetall_step = 0;
-                    portOptResetDefaults();
-                    portSheetBuild(port_sheet_kind);   /* the rows read the defaults */
-                }
-            }
-            else if (port_sheet_reset_open)
-            {
-                extern void portBindResetDefaults(s32 dev);   /* port_watchpages.c */
-
-                port_sheet_reset_open = FALSE;
-                if (portDlgSaidYes())
-                {
-                    portBindResetDefaults(port_sheet_bind_dev);
-                    portSheetBuild(port_sheet_kind);   /* the bind rows read the new binds */
-                }
-            }
-            else if (portDlgSaidYes() && port_sheet_del_idx >= 0)
-            {
-                portInputLayoutDelete(port_sheet_del_idx);
-            }
-            port_sheet_del_idx = -1;
-        }
-        return;
-    }
-
-    if (portOskIsOpen())
-    {   /* THE KEYBOARD OWNS THE TICK, and the crosshair is pinned under it the
-         * way the locked edit pins it - the pad that is typing is the pad that
-         * would otherwise be moving the cursor off the panel. */
-        const f32 hx = cursor_h_pos;
-        const f32 hy = cursor_v_pos;
-
-        if (portOskTick() == PORT_OSK_ACCEPTED
-            && !portInputLayoutSaveCurrent(PORT_SHEET_LAYOUT_DEV, portOskText()))
-        {   /* the save refused the name (or failed): ask again, with it */
-            char name[PORT_OSK_TEXT_MAX];
-
-            snprintf(name, sizeof(name), "%s", portOskText());
-            frontOskAsk("SAVE CONFIG AS", name);
-        }
-        frontUpdateControlStickPosition();
-        cursor_h_pos = hx;
-        cursor_v_pos = hy;
-        return;
-    }
-
-    if (port_sheet_list_row >= 0)
-    {   /* THE LIST OWNS THE INPUT while it is up (and takes none while it animates shut) */
-        if (!port_sheet_list_closing)
-        {
-            const s32 count = portSheetListCount(port_sheet_list_row);
-            s32 x0, y0, w, n, e;
-            s32 was = port_sheet_list_idx;
-
-            portSheetListBox(&x0, &y0, &w, &n);
-            /* Hover picks only on cursor motion (the on-screen keyboard's rule, port_osk.c);
-             * otherwise a crosshair parked on the list re-picks its entry
-             * before every button step. */
-            static f32 listh = -1.0f, listv = -1.0f;
-            const s32 cursormoved = (cursor_h_pos != listh || cursor_v_pos != listv);
-
-            listh = cursor_h_pos;
-            listv = cursor_v_pos;
-            if (port_sheet_list_anim >= 2.0f && cursormoved)
-            {   /* hover: an entry under the cursor is the highlight; elsewhere leaves it alone */
-                for (e = 0; e < n; e++)
-                {
-                    const s32 ey = y0 + e * PORT_SHEET_ROW_PITCH;
-                    if (cursor_h_pos >= (f32) x0 && cursor_h_pos <= (f32) (x0 + w)
-                        && cursor_v_pos >= (f32) (ey - 1) && cursor_v_pos < (f32) (ey - 1 + PORT_SHEET_ROW_PITCH))
-                    {
-                        port_sheet_list_idx = port_sheet_list_scroll + e;
-                    }
-                }
-            }
-            /* a pad's D-pad steps the list too (portSheetDpadStep): it is
-             * digital Move, so the button checks never saw it */
-            const s32 dstep = dpy;
-            const s32 look = portMenuLookSteps();                       /* the look stick's quick scroll */
-            const u16 cup = portMenuLookActive() ? 0 : U_CBUTTONS;    /* ...not its C-button echo too */
-            const u16 cdn = portMenuLookActive() ? 0 : D_CBUTTONS;
-
-            if (look != 0)
-            {
-                port_sheet_list_idx += look;
-                if (port_sheet_list_idx < 0) port_sheet_list_idx = 0;
-                if (port_sheet_list_idx > count - 1) port_sheet_list_idx = count - 1;
-                portSheetListScrollFollow();
-            }
-            else if ((joyGetButtonsPressedThisFrame(PLAYER_1, U_JPAD | cup) || dstep > 0) && port_sheet_list_idx > 0)
-            {
-                port_sheet_list_idx--;
-                portSheetListScrollFollow();
-            }
-            else if ((joyGetButtonsPressedThisFrame(PLAYER_1, D_JPAD | cdn) || dstep < 0) && port_sheet_list_idx < count - 1)
-            {
-                port_sheet_list_idx++;
-                portSheetListScrollFollow();
-            }
-            else if (wheel != 0 && count > n)
-            {   /* the wheel scrolls the window, not the highlight (the watch's rule) */
-                port_sheet_list_scroll -= wheel;
-                if (port_sheet_list_scroll > count - n) port_sheet_list_scroll = count - n;
-                if (port_sheet_list_scroll < 0) port_sheet_list_scroll = 0;
-            }
-            if (port_sheet_list_idx != was)
-            {
-                sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-            }
-            if (press)
-            {   /* A picks the highlight WHEREVER the cursor is: a pad's cursor never left the label */
-                portSheetPick(port_sheet_list_row, port_sheet_list_idx);
-                portSheetListClose();
-                sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-            }
-            else if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON))
-            {
-                portSheetListClose();
-                sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-            }
-        }
-        {   /* A key that also drives the stick (W A S D, see portNavStickDir)
-             * doesn't drag the crosshair down the list, so one press steps
-             * exactly one entry; a real thumbstick and the mouse still point. */
-            extern s32 portVideoKbdStickDown(void);   /* video.c; weak 0 headless */
-            const f32 lx = cursor_h_pos;
-            const f32 ly = cursor_v_pos;
-
-            frontUpdateControlStickPosition();
-            if (portVideoKbdStickDown())
-            {
-                cursor_h_pos = lx;
-                cursor_v_pos = ly;
-            }
-        }
-        return;
-    }
-
-    if (port_sheet_edit_row >= 0)
-    {   /* THE EDIT OWNS THE TICK: the crosshair is pinned and only this row moves */
-        const s32 erow = port_sheet_edit_row;
-
-        if (press)
-        {
-            portSheetEditEnd(TRUE);
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        }
-        else if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON))
-        {
-            portSheetEditEnd(FALSE);
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-        }
-        else
-        {
-            s32 stepped = 0;
-
-            if (joyGetButtonsPressedThisFrame(PLAYER_1, R_JPAD | R_CBUTTONS))
-            {
-                portSheetStep(erow, 1);
-                sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-                stepped = 1;
-            }
-            else if (joyGetButtonsPressedThisFrame(PLAYER_1, L_JPAD | L_CBUTTONS))
-            {
-                portSheetStep(erow, -1);
-                sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-                stepped = 1;
-            }
-            if (stepped)
-            {   /* the push is ALREADY SEEN: a keyboard A / D is the C button
-                 * and the stick at once (portNavStickDir), and the ramp's
-                 * new-push step made every tap two notches. A held key
-                 * still ramps on at the proportional rate. */
-                port_sheet_ramp_row = erow;
-                port_sheet_ramp_bank = 0.0f;
-                port_sheet_ramp_click = PORT_SHEET_RAMP_CLICK;
-            }
-            else if (wheel != 0)
-            {
-                portSheetStep(erow, (wheel > 0) ? 1 : -1);
-                sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-            }
-            portSheetRampTick(erow);
-        }
-        /* PINNED, BOTH AXES: written after everything else has had its say, so
-         * neither the stick nor the mouse can move it while the edit is open. */
-        cursor_h_pos = port_sheet_edit_cx;
-        cursor_v_pos = port_sheet_edit_cy;
-        return;
-    }
-
-    if (dpy != 0)
-    {   /* D-pad up / down jumps the crosshair to the middle of the next row's
-         * band in that direction, from anywhere including a tab;
-         * A and every other gesture then work on it unchanged. */
-        s32 cur = -1;
-        s32 best = -1;
-        s32 s;
-
-        for (s = 0; s < portSheetSlotCount(); s++)
-        {
-            if (!portSheetSlotInert(s) && portSheetSlotHit(s, (s32) cursor_h_pos, (s32) cursor_v_pos))
-            {
-                cur = s;
-            }
-        }
-        if (port_sheet_twocol)
-        {   /* TWO COLUMNS: walk the slots in order - down the left column,
-             * on into the right - and take the crosshair to that column */
-            const s32 step = (dpy < 0) ? 1 : -1;
-
-            best = (cur >= 0) ? cur + step : ((dpy < 0) ? 0 : portSheetSlotCount() - 1);
-            while (best >= 0 && best < portSheetSlotCount() && portSheetSlotInert(best))
-            {
-                best += step;   /* over the empty end of the left column */
-            }
-            if (best < 0 || best >= portSheetSlotCount())
-            {
-                best = -1;
-            }
-            if (best >= 0)
-            {
-                cursor_h_pos = (f32) (portSheetSlotLabelX(best) + 8);
-            }
-        }
-        for (s = 0; s < PORT_SHEET_SLOTS && !port_sheet_twocol; s++)
-        {
-            const s32 sy = portSheetSlotY(s);
-            if (portSheetSlotInert(s))
-            {
-                continue;
-            }
-            if (dpy < 0 && ((cur >= 0) ? sy > portSheetSlotY(cur) : sy > (s32) cursor_v_pos)
-                && (best < 0 || sy < portSheetSlotY(best)))
-            {
-                best = s;   /* the nearest row below */
-            }
-            if (dpy > 0 && ((cur >= 0) ? sy < portSheetSlotY(cur) : sy < (s32) cursor_v_pos)
-                && (best < 0 || sy > portSheetSlotY(best)))
-            {
-                best = s;   /* the nearest row above */
-            }
-        }
-        if (best >= 0)
-        {
-            cursor_v_pos = (f32) (portSheetSlotY(best) - 1 + portSheetPitch() / 2);
-            if (cursor_h_pos > TABS_LEFT_EDGE)
-            {   /* the tabs are the whole right-hand column: off them, onto the value */
-                cursor_h_pos = (f32) PORT_SHEET_VALUE_X;
-            }
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-        }
-    }
-
-    tab_prev_highlight = FALSE;
-    tab_next_highlight = FALSE;
-    tab_start_highlight = FALSE;
-    port_sheet_highlighted = -1;
-    if (frontCheckCursorOnPreviousTab())
-    {
-        tab_prev_highlight = TRUE;
-        if (press)
-        {
-            page_back = TRUE;
-        }
-    }
-    else if (port_sheet_kind == PORT_SHEET_PORTOPTS && frontCheckCursorOnStartTab())
-    {   /* the RESET ALL tab: every setting back to its default (binds are kept),
-         * after two questions that both start on No */
-        tab_start_highlight = TRUE;
-        if (press)
-        {
-            port_sheet_resetall_step = 1;
-            portDlgOpen("Reset All Settings?\n", "Yes\n", "No\n", 0);
-        }
-    }
-    else if (!port_sheet_twocol && port_sheet_kind != PORT_SHEET_CREDITS && frontCheckCursorOnStartTab())
-    {   /* the OPTIONS tab: straight back to the folder from any page (Gameplay Options has none) */
-        tab_start_highlight = TRUE;
-        if (press)
-        {
-            leave = TRUE;
-        }
-    }
-    else if (port_sheet_kind == PORT_SHEET_CREDITS && frontCheckCursorOnStartTab())
-    {   /* the "1997" tab (top): the end credits and the cast parade */
-        tab_start_highlight = TRUE;
-        if (press)
-        {
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE_SFX, NULL);
-            portCreditsRoll();
-            return;
-        }
-    }
-    else if (port_sheet_kind == PORT_SHEET_VIDEO && frontCheckCursorOnNextTab())
-    {   /* the CLASSIC tab (middle): which parts Classic Mode applies. Picks not
-         * yet applied here are dropped, as leaving the page does. */
-        tab_next_highlight = TRUE;
-        if (press)
-        {
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE_SFX, NULL);
-            portSheetPendingClear();
-            portSheetOpen(PORT_SHEET_CLASSIC);
-            return;
-        }
-    }
-    else if (port_sheet_page < port_sheet_pages - 1 && frontCheckCursorOnNextTab())
-    {
-        tab_next_highlight = TRUE;
-        if (press)
-        {
-            page_on = TRUE;
-        }
-    }
-    else
-    {   /* the slot whose band (its line, one above to the next line) holds the cursor */
-        for (slot = 0; slot < portSheetSlotCount(); slot++)
-        {
-            if (!portSheetSlotInert(slot) && portSheetSlotHit(slot, (s32) cursor_h_pos, (s32) cursor_v_pos))
-            {
-                port_sheet_highlighted = slot;
-                break;
-            }
-        }
-    }
-
-    slot = port_sheet_highlighted;
-    { /* Unbind on a bind row: Delete, or any button held two seconds (120
-       * fields); a hold that began as the A that armed a capture is counted by
-       * the capture engine instead (portInputPadCaptureHoldLong). Use a float
-       * accumulator: g_GlobalTimerDelta hovers around 1.0 and (s32)0.9999 is
-       * zero. */
-        const s32 r = (slot >= 0) ? portSheetSlotRow(slot) : -2;
-        const s32 onbind = (r >= 0 && port_sheet_row_kind[r] == SHROW_BIND);
-
-        /* On a bind row, B backs out on release, so a two-second hold can unbind instead.
-         * Injected B (right mouse button, Escape, Menu Back) is an edge with no
-         * level, so it still backs out at once. */
-        if (!bwaitlive)
-        {
-            port_sheet_bwait = FALSE;
-        }
-        port_sheet_bwait_live = TRUE;
-        if (port_sheet_bwait)
-        {
-            if (!joyGetButtons(PLAYER_1, B_BUTTON))
-            {
-                port_sheet_bwait = FALSE;
-                if (!port_sheet_bunbound)
-                {
-                    page_back = TRUE;
-                }
-            }
-        }
-        else if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON))
-        {
-            if (onbind && joyGetButtons(PLAYER_1, B_BUTTON))
-            {
-                port_sheet_bwait = TRUE;
-                port_sheet_bunbound = FALSE;
-            }
-            else
-            {
-                page_back = TRUE;
-            }
-        }
-        {
-            static f32 holdany;
-            static s32 firedany;
-            /* a hold belongs to the row it was PRESSED on (the watch's
-             * rule): -1 = nothing held, -2 = spent (began off a bind row, or
-             * the row, page or sheet changed under it) */
-            static s32 holdkey = -1;
-            const s32 key = onbind ? (port_sheet_kind * 4096 + port_sheet_page * 64 + r) : -2;
-
-            if (!joyGetButtons(PLAYER_1, 0xFFFF))
-            {
-                holdkey = -1;
-            }
-            else if (holdkey == -1)
-            {
-                holdkey = key;
-            }
-            else if (holdkey != key)
-            {
-                holdkey = -2;
-            }
-            if (onbind && del)
-            {
-                if (portBindUnbind(port_sheet_bind_dev, port_sheet_row_bind[r]))
-                {
-                    sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-                }
-            }
-            if (onbind && joyGetButtons(PLAYER_1, 0xFFFF) && holdkey == key)
-            {
-                holdany += g_GlobalTimerDelta;
-                if (holdany >= 120.0f && !firedany)   /* two seconds */
-                {
-                    firedany = TRUE;
-                    port_sheet_bunbound = TRUE;   /* a held B's release must not back out now */
-                    if (portBindUnbind(port_sheet_bind_dev, port_sheet_row_bind[r]))
-                    {
-                        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-                    }
-                }
-            }
-            else
-            {
-                holdany = 0.0f;
-                firedany = FALSE;
-            }
-        }
-    }
-
-    row = (slot >= 0) ? portSheetSlotRow(slot) : -2;
-    if (row != -2 && !page_back && !page_on && !leave && !portSheetRowDisabled(row))
-    {
-        if (press)
-        {
-            if (row == -1)
-            {
-                portSheetApply();
-            }
-            else if (portSheetListCount(row) > 0)
-            {
-                portSheetListOpen(row, slot);
-            }
-            else if (port_sheet_row_kind[row] == SHROW_SAVELAYOUT)
-            {
-                if (portInputDeviceCount() > 1)
-                {
-                    frontOskAsk("SAVE LAYOUT AS", (portSheetDelLayoutIdx() >= 0) ? portInputLayoutActive(PORT_SHEET_LAYOUT_DEV) : NULL); /* seeded only with the player's own layout
-                                                                                                                                          * name */
-                }
-            }
-            else if (port_sheet_row_kind[row] == SHROW_PLAYERPICK)
-            {
-                port_sheet_player = port_sheet_row_bind[row];
-                portSheetOpen(PORT_SHEET_PLAYER);
-            }
-            else if (port_sheet_row_kind[row] == SHROW_GOBINDS)
-            {
-                portSheetOpen(PORT_SHEET_BINDS);
-            }
-            else if (port_sheet_row_kind[row] == SHROW_RESETBINDS)
-            {   /* the Exit prompt's window; starts on No - it throws away every bind */
-                port_sheet_reset_open = TRUE;
-                portDlgOpen("Reset All Binds?\n", "Yes\n", "No\n", 0);
-            }
-            else if (port_sheet_row_kind[row] == SHROW_GOSHEET)
-            {
-                portSheetOpen(port_sheet_row_bind[row]);
-            }
-            else if (port_sheet_row_kind[row] == SHROW_BIND)
-            {   /* ADDS to the binding rather than replacing it, so one action can
-                 * have several inputs; UNBIND is its own gesture, below. */
-                portBindCaptureBegin(port_sheet_bind_dev, port_sheet_row_bind[row]);
-            }
-            else if (port_sheet_row_kind[row] == SHROW_BINDDEV)
-            {   /* "press a button on the device": the pad
-                 * that answers is pinned to this player's slot */
-                extern s32 portInputAssignBegin(s32 slot);
-
-                portInputAssignBegin(port_sheet_player);
-            }
-            else if (port_sheet_row_kind[row] == SHROW_BINDMODE
-                     || port_sheet_row_kind[row] == SHROW_CTRLSTYLE)
-            {
-                portSheetStep(row, 1);
-            }
-            else if (port_sheet_row_kind[row] == SHROW_MANAGELAYOUT)
-            {   /* save / delete / cancel, starting on cancel so a stray press never deletes;
-                 * Delete is only offered for a layout the player made. */
-                static const char *const three[3] = { "Save\n", "Delete\n", "Cancel\n" };
-                static const char *const two[2] = { "Save\n", "Cancel\n" };
-
-                port_sheet_del_idx = portSheetDelLayoutIdx();
-                port_sheet_manage_open = TRUE;
-                if (port_sheet_del_idx >= 0)
-                {
-                    portDlgOpenN("Manage Config\n", three, 3, 2);
-                }
-                else
-                {
-                    portDlgOpenN("Manage Config\n", two, 2, 1);
-                }
-            }
-            else if (port_sheet_row_kind[row] == SHROW_DELLAYOUT)
-            {   /* the dialog's second caller. Default answer is NO - this one
-                 * throws away something the player made. */
-                port_sheet_del_idx = portSheetDelLayoutIdx();
-                if (port_sheet_del_idx >= 0)
-                {   /* snprintf, not sprintf: the name comes out of a layout
-                     * FILE, and a downloaded or hand-edited one never went
-                     * through the keyboard's 12-character cap */
-                    char q[96];
-
-                    snprintf(q, sizeof(q), "Delete %s?\n", portInputLayoutName(port_sheet_del_idx));
-                    portDlgOpen(q, "Yes\n", "No\n", 0);
-                }
-            }
-            else if (port_sheet_row_kind[row] == SHROW_OPT
-                     && portOptIsRanged(port_sheet_row_opt[row]))
-            {
-                portSheetEditBegin(row);
-            }
-            else
-            {
-                portSheetStep(row, 1);   /* a toggle: A is the whole interaction */
-            }
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        }
-        else if (row >= 0 && (joyGetButtonsPressedThisFrame(PLAYER_1, R_JPAD | R_CBUTTONS) || dpx > 0))
-        {   /* a pad's D-pad left / right changes the value too (portSheetDpadStep) */
-            portSheetStep(row, 1);
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-        }
-        else if (row >= 0 && (joyGetButtonsPressedThisFrame(PLAYER_1, L_JPAD | L_CBUTTONS) || dpx < 0))
-        {
-            portSheetStep(row, -1);
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-        }
-        else if (row >= 0 && wheel != 0)
-        {
-            portSheetStep(row, (wheel > 0) ? 1 : -1);
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-        }
-    }
-    frontUpdateControlStickPosition();
-
-    if (leave)
-    {
-        sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, 0);
-        portSheetLeave(FALSE);
-    }
-    else if (page_on)
-    {
-        port_sheet_page++;
-        sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE_SFX, 0);
-    }
-    else if (page_back)
-    {
-        sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, 0);
-        if (port_sheet_page > 0)
-        {
-            port_sheet_page--;   /* a page back keeps a pending pick */
-        }
-        else if (!portSheetUp())
-        {
-            portSheetLeave(TRUE);   /* nothing above this one: out to the folder (or the hub that opened it) */
-        }
-    }
-}
-
-static Gfx *portSheetDrawList(Gfx *DL)
-{
-    const s32 count = portSheetListCount(port_sheet_list_row);
-    const s32 live = portSheetListLive(port_sheet_list_row);
-    s32 x0, y0, w, n, e;
-
-    portSheetListBox(&x0, &y0, &w, &n);
-
-    /* THE CRT SWITCH-ON (portSheetDrawPanel). Leave one pixel of paper between
-     * the edge and the bands on all four sides: the box is x0-1 .. x0+w+1 and
-     * y0-3 .. last+16. */
-    DL = portSheetDrawPanel(DL, x0 - 1, y0 - 3, x0 + w + 1, y0 + (n - 1) * PORT_SHEET_ROW_PITCH + 16, port_sheet_list_anim);
-    if (port_sheet_list_anim < 2.0f)
-    {
-        return DL; /* still opening or closing: the shell only */
-    }
-
-    /* the value in use gets a band, drawn before the text so the text sits on top */
-    if (live >= port_sheet_list_scroll && live < port_sheet_list_scroll + n)
-    {
-        const s32 ly = y0 + (live - port_sheet_list_scroll) * PORT_SHEET_ROW_PITCH;
-        DL = microcode_constructor_related_to_menus(DL, x0 + 1, ly - 1, x0 + w - 1, ly + 0xE, PORT_SHEET_COL_LIST_LIVE);
-    }
-    for (e = 0; e < n; e++)
-    {
-        const s32 idx = port_sheet_list_scroll + e;
-        const s32 ey = y0 + e * PORT_SHEET_ROW_PITCH;
-        char *text = (char *) portSheetListTextAt(port_sheet_list_row, idx);
-        s32 x = x0 + PORT_SHEET_LIST_PAD;
-        s32 y = ey;
-
-        if (idx == port_sheet_list_idx)
-        {
-            DL = microcode_constructor_related_to_menus(DL, x0 + 1, ey - 1, x0 + w - 1, ey + 0xE, PORT_SHEET_COL_LIST_HOT);
-            DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, -1, viGetX(), viGetY(), 0, 0);
-        }
-        else
-        {
-            DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-        }
-    }
-    /* more above / more below: three stacked bars narrowing away from the list */
-    {
-        const s32 ax = x0 + w - 7;
-        s32 k;
-
-        if (port_sheet_list_scroll > 0)
-        {
-            for (k = 0; k < 3; k++)
-            {
-                DL = microcode_constructor_related_to_menus(DL, ax + k, y0 + k, ax + 6 - k, y0 + k + 1, 0x000000FF);
-            }
-        }
-        if (port_sheet_list_scroll + n < count)
-        {
-            const s32 ay = y0 + (n - 1) * PORT_SHEET_ROW_PITCH + 10;
-            for (k = 0; k < 3; k++)
-            {
-                DL = microcode_constructor_related_to_menus(DL, ax + k, ay + 2 - k, ax + 6 - k, ay + 3 - k, 0x000000FF);
-            }
-        }
-    }
-    DL = microcode_constructor(DL);
-    return DL;
-}
-
-/* ---- the CREDITS sheet ------------------------------------------------------
- *
- * One string per paragraph, wrapped here to the paper's width, so editing the
- * credits never means re-breaking lines by hand; "" is a blank line. The second
- * line is built, not typed: the platform name and build stamp come from
- * sysstubs.c, the same ones the legal screen shows.
- *
- * The credits use their own pitch: 15 units for a line of text and 6 for a
- * blank one, ending at y ~305, just inside the picture (the frontend is
- * letterboxed below ~314). Do not go under 15: the underscore in "ben_GEDepot"
- * sits low enough to overlap the next line at a smaller pitch. If the text
- * grows past the paper, narrow the gaps or split it over two pages. */
-#define PORT_CREDITS_WIDTH      318   /* label x 0x37 to just short of the tabs */
-#define PORT_CREDITS_PITCH      15
-#define PORT_CREDITS_GAP        6
-
-static const char *const port_credits_text[] = {
-    "GoldeneyeMP",
-    NULL,   /* "<platform> Build <stamp>" - see portSheetDrawCredits */
-    "",
-    "James Bond has returned August 17th 2026.",
-    "",
-    "A port based on the GoldenEye 007 decompilation by kholdfuzion.",
-    "With contributions by Luchador, Trevor, AXDOOMER and many others.",
-    "",
-    "",
-    "",
-    "Developed by Murk17 and AXDOOMER.",
-    "",
-    "",   /* an extra line break below Developed by */
-    "Project Midas logos and additional textures by Redvox57.",
-    "",
-    "Alpha tested by AdzyIn3D, Al, ben_GEDepot, EternallyAries, Graslu00, Paracusia, Raf, Redvox57, Scott, TH126, ShootersForever and ZKA.",
-};
-
-static Gfx *portSheetDrawCredits(Gfx *DL)
-{
-    extern const char *portBuildString(void);
-    extern const char *portPlatformName(void);
-    char built[96];
-    s32 y = PORT_SHEET_ROW_Y0;
-    s32 p;
-
-    sprintf(built, "%s Build %s", portPlatformName(), portBuildString());
-    for (p = 0; p < (s32) (sizeof(port_credits_text) / sizeof(port_credits_text[0])); p++)
-    {
-        const char *src = (port_credits_text[p] != NULL) ? port_credits_text[p] : built;
-        char line[160];
-        s32 len = 0;
-
-        if (src[0] == '\0')
-        {
-            y += PORT_CREDITS_GAP;
-            continue;
-        }
-        line[0] = '\0';
-        while (*src != '\0')
-        {   /* one word at a time: keep it if the line still fits, else flush */
-            char trial[160];
-            s32 wl = 0;
-            s32 th = 0, tw = 0;
-
-            while (src[wl] != '\0' && src[wl] != ' ')
-            {
-                wl++;
-            }
-            if (len + wl + 3 >= (s32) sizeof(trial))
-            {
-                break;
-            }
-            sprintf(trial, "%s%s%.*s\n", line, (len > 0) ? " " : "", (int) wl, src);
-            textMeasure(&th, &tw, trial, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-            if (tw > PORT_CREDITS_WIDTH && len > 0)
-            {
-                s32 x = PORT_SHEET_LABEL_X;
-                s32 ly = y;
-
-                strcat(line, "\n");
-                DL = frontPrintText(DL, &x, &ly, line, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-                y += PORT_CREDITS_PITCH;
-                line[0] = '\0';
-                len = 0;
-                continue;   /* the same word again, on the new line */
-            }
-            trial[strlen(trial) - 1] = '\0';   /* drop the measuring newline */
-            strcpy(line, trial);
-            len = (s32) strlen(line);
-            src += wl;
-            while (*src == ' ')
-            {
-                src++;
-            }
-        }
-        if (len > 0)
-        {
-            s32 x = PORT_SHEET_LABEL_X;
-            s32 ly = y;
-
-            strcat(line, "\n");
-            DL = frontPrintText(DL, &x, &ly, line, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-            y += PORT_CREDITS_PITCH;
-        }
-    }
-    return DL;
-}
-
-Gfx *constructor_menu1C_portsheet(Gfx *DL)
-{
-    s32 slot;
-    s32 x;
-    s32 y;
-    s32 th;
-    s32 tw;
-
-    DL = viSetFillColor(DL,0,0,0);
-    DL = viFillScreen(DL);
-    DL = frontSetupMenuBackground(DL);
-    DL = microcode_constructor(DL);
-
-    /* the title where the old Extended Options page put its own; "2/2" beside it on a turned page */
-    x = port_sheet_twocol ? PORT_SHEET_COL1_LABEL_X : PORT_SHEET_LABEL_X;
-    y = PORT_SHEET_TITLE_Y;
-    if (!port_sheet_twocol)   /* the two-column sheet has no heading: its rows start on its line */
-    {
-        DL = frontPrintText(DL, &x, &y, (char *) portSheetTitle(), ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-    }
-    if (port_sheet_pages > 1)
-    {
-        char pagetext[12];
-        sprintf(pagetext, "%d/%d\n", (int) port_sheet_page + 1, (int) port_sheet_pages);
-        x = PORT_SHEET_VALUE_X;
-        y = PORT_SHEET_TITLE_Y;
-        DL = frontPrintText(DL, &x, &y, pagetext, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-    }
-
-    if (port_sheet_kind == PORT_SHEET_CREDITS)
-    {
-        DL = portSheetDrawCredits(DL);
-    }
-    else if (port_sheet_rows == 0)
-    {   /* a page with nothing on it yet */
-        x = PORT_SHEET_LABEL_X;
-        y = PORT_SHEET_ROW_Y0;
-        DL = frontPrintText(DL, &x, &y, "Placeholder\n", ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-    }
-
-    for (slot = 0; slot < portSheetSlotCount(); slot++)
-    {
-        const s32 row = portSheetSlotRow(slot);
-        char *label;
-        char *value;
-        s32 colour = 0xFF;
-        s32 lcolour = 0xFF;
-        s32 hot;
-
-        if (row == -2)
-        {
-            continue;
-        }
-        if (row == -1)
-        {   /* the pinned APPLY CHANGES row */
-            label = "Apply Changes\n";
-            value = portSheetAnyPending() ? "Pending\n" : "";
-            if (portSheetAnyPending())
-            {
-                colour = PORT_SHEET_COL_PENDING;
-                lcolour = PORT_SHEET_COL_PENDING;
-            }
-        }
-        else
-        {
-            label = (char *) portSheetLabel(row);
-            value = (char *) portSheetValueText(row, &colour);
-            if ((port_sheet_row_kind[row] == SHROW_OPT && !portOptAvailable(port_sheet_row_opt[row]))
-                || portSheetRowDisabled(row))
-            {
-                lcolour = PORT_SHEET_COL_DIM;
-            }
-            else if (port_sheet_row_kind[row] == SHROW_OPT
-                     && portOptIsToggle(port_sheet_row_opt[row])
-                     && portOptGet(port_sheet_row_opt[row]) != 0)
-            {   /* A toggle that is on draws its value (not the label) in red,
-                 * the same 0xA00000FF the cheats page uses for active cheats.
-                 * Only toggles: on the deferred display rows (never toggles)
-                 * the same red means "picked, not yet applied". */
-                colour = PORT_SHEET_COL_PENDING;
-            }
-        }
-        hot = (slot == port_sheet_highlighted && !tab_prev_highlight && !tab_next_highlight && !tab_start_highlight)
-            || (port_sheet_list_row >= 0 && slot == port_sheet_list_slot)
-            || (row >= 0 && row == port_sheet_edit_row);
-
-        if (row >= 0 && port_sheet_row_kind[row] == SHROW_DEVNAME)
-        {   /* indented under Input Device; the assign prompt in the pending red */
-            extern s32 portInputAssignActive(void);
-
-            x = portSheetSlotLabelX(slot) + PORT_SHEET_DEVNAME_INDENT;
-            y = portSheetSlotY(slot);
-            DL = frontPrintText(DL, &x, &y, label, ptrFontZurichBoldChars, ptrFontZurichBold,
-                                (portInputAssignActive() && port_sheet_row_bind[row] < 0) ? PORT_SHEET_COL_PENDING : lcolour,
-                                viGetX(), viGetY(), 0, 0);
-            if (port_sheet_row_bind[row] < 0)
-            {   /* the player page: the same rule under its device, at
-                 * the height the Control sheet draws its rules between players */
-                const s32 ry = portSheetSlotY(slot) + portSheetPitch() - (portSheetPitch() - 0xE) / 2 - 1;
-
-                DL = microcode_constructor_related_to_menus(DL, portSheetSlotLabelX(slot) - 2, ry,
-                                                            PORT_SHEET_RULE_R, ry + 1, PORT_SHEET_COL_RULE);
-                DL = microcode_constructor(DL);
-            }
-            continue;
-        }
-        if (row > 0 && port_sheet_row_kind[row] == SHROW_PLAYERPICK)
-        {   /* A RULE BETWEEN PLAYERS, for clarity: a hairline half way
-             * between the last player's device line and this name */
-            const s32 ry = portSheetSlotY(slot) - (portSheetPitch() - 0xE) / 2 - 1;
-
-            DL = microcode_constructor_related_to_menus(DL, portSheetSlotLabelX(slot) - 2, ry,
-                                                        PORT_SHEET_RULE_R, ry + 1, PORT_SHEET_COL_RULE);
-            DL = microcode_constructor(DL);
-        }
-        textMeasure(&th, &tw, label, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        x = portSheetSlotLabelX(slot);
-        y = portSheetSlotY(slot);
-        if (hot)
-        {
-            DL = microcode_constructor_related_to_menus(DL, x - 2, y - 1, x + tw + 5, y + 0xE, 0x32);
-        }
-        DL = frontPrintText(DL, &x, &y, label, ptrFontZurichBoldChars, ptrFontZurichBold, lcolour, viGetX(), viGetY(), 0, 0);
-
-        if (value[0] != '\0')
-        {
-            x = PORT_SHEET_VALUE_X;
-            if (port_sheet_twocol)
-            {   /* right-aligned to the column's edge (see port_sheet_twocol) */
-                s32 vh = 0, vw = 0;
-
-                textMeasure(&vh, &vw, value, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-                x = ((slot >= PORT_SHEET_TWOCOL_ROWS) ? PORT_SHEET_COL2_VALUE_R : PORT_SHEET_COL1_VALUE_R) - vw;
-            }
-            y = portSheetSlotY(slot);
-            if (row >= 0 && row == port_sheet_edit_row)
-            {   /* being edited: the value on a dark band, the way the open
-                 * list marks the entry under the cursor - the crosshair is
-                 * pinned, so the band is the only thing saying where input
-                 * is going */
-                textMeasure(&th, &tw, value, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-                DL = microcode_constructor_related_to_menus(DL, x - 3, y - 1, x + tw + 3, y + 0xE, PORT_SHEET_COL_LIST_HOT);
-                DL = frontPrintText(DL, &x, &y, value, ptrFontZurichBoldChars, ptrFontZurichBold, -1, viGetX(), viGetY(), 0, 0);
-            }
-            else
-            {
-                DL = frontPrintText(DL, &x, &y, value, ptrFontZurichBoldChars, ptrFontZurichBold, colour, viGetX(), viGetY(), 0, 0);
-            }
-        }
-    }
-
-    DL = portSheetDrawHelp(DL);   /* under the list, which may reach down over it */
-    if (port_sheet_list_row >= 0)
-    {
-        DL = portSheetDrawList(DL); /* last, so it sits over the rows it covers */
-    }
-    if (portBindCaptureActive())
-    {   /* REBIND: the capture says what it wants and how to
-         * unbind, in the Exit prompt's window - Delete, or any button held
-         * two seconds (the unbind at the top of the sheet tick) */
-        DL = portDlgDrawNote(DL, (port_sheet_bind_dev == 0) ? "Press a Key\n" : "Press a Button\n",
-                             "Del or Hold to Unbind\n");
-    }
-    if (portDlgIsOpen())
-    {
-        DL = portDlgDraw(DL);
-    }
-
-    if (port_sheet_kind == PORT_SHEET_PORTOPTS)
-    {
-        DL = portAddTopTabText(DL, portResetAllTabText());
-    }
-    else if (port_sheet_kind == PORT_SHEET_CREDITS)
-    {   /* Credits has "1997" on top instead of OPTIONS */
-        DL = portAddTopTabText(DL, PORT_CREDITS_TAB_TEXT);
-    }
-    else if (!port_sheet_twocol)
-    {   /* no OPTIONS tab on Gameplay Options */
-        DL = portAddTopTabText(DL, "OPTIONS\n");
-    }
-    if (port_sheet_kind == PORT_SHEET_VIDEO)
-    {
-        DL = portAddMiddleTabText(DL, PORT_CLASSIC_TAB_TEXT);
-    }
-    else if (port_sheet_page < port_sheet_pages - 1)
-    {
-        DL = frontAddNextTabText(DL);
-    }
-    DL = frontAddPreviousTabText(DL);
-    DL = frontDrawCursor(DL);
-    return DL;
-}
-#endif /* !TARGET_N64 */
 
 
 s32 pull_and_display_text_for_folder_a0(s32 arg0)
@@ -9291,14 +4790,26 @@ s32 check_if_mp_stage_unlocked(s32 stage)
 }
 
 
+#ifndef TARGET_N64
+static void portMpLimFromLength(s32 i);
+#endif
+
 void select_game_length(void)
 {
+#ifndef TARGET_N64
+    /* PORT: the match reads its limits from port_mp_lim (get_mp_timelimit /
+     * get_mp_pointlimit, the overlay's GAME tab, the online settings), so the
+     * preset picked here is written there too */
+    game_length = (s32) ((s32) (game_length + 1) % ((scenario != SCENARIO_TLD) ? 7 : 4));
+    portMpLimFromLength(game_length);
+#else
     if (scenario != SCENARIO_TLD)
     {
         game_length = (s32) ((s32) (game_length + 1) % 7);
         return;
     }
     game_length = (s32) ((s32) (game_length + 1) % 4);
+#endif
 }
 
 
@@ -9340,6 +4851,15 @@ void copy_aim_settings_to_playerdata(void)
 void advance_aim_settings_selection(void)
 {
     aim_sight_adjustment = (s32) ((s32) (aim_sight_adjustment + 1) % 4);
+#ifndef TARGET_N64
+    {   /* PORT: the Aim value is kept as two gemp.ini keys, which
+         * copy_aim_settings_to_playerdata derives it back from */
+        extern s32 portVideoIniSetKey(const char *key, const char *value);
+
+        portVideoIniSetKey("mp_sight_on_screen", (aim_sight_adjustment & 1) ? "1" : "0");
+        portVideoIniSetKey("mp_no_auto_aim", (aim_sight_adjustment & 2) ? "0" : "1");
+    }
+#endif
     copy_aim_settings_to_playerdata();
 }
 
@@ -9838,7 +5358,7 @@ void init_menu0E_mpoptions(void)
     highlight_health = FALSE;
     highlight_controlstyle = FALSE;
     highlight_aimadjustment = FALSE;
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
     portMpLobbyViewClosePage();   /* the screen opens on the setup, back from a match too */
 #endif
     load_walletbond();
@@ -9854,36 +5374,31 @@ void update_menu0E_mpoptions(void)
 
 
 #ifndef TARGET_N64
-/* menu 13's pick mode - the Game Length / Weapons lists (see portMpPickOpen) */
-enum { PORT_MP_PICK_SCENARIO, PORT_MP_PICK_LENGTH, PORT_MP_PICK_WEAPONS,
-       PORT_MP_PICK_CUSTOM, PORT_MP_PICK_EDIT,     /* the Weapons list's CUSTOM tab (portWset*) */
-       PORT_MP_PICK_LIMITS,                        /* the Game Limits screen (portLim*) */
-       PORT_MP_PICK_SETTINGS };                    /* Load / Save Settings (portMpSet*) */
-#define PORT_SCEN_LISTED SCENARIO_2v2   /* Scenario's list: Rare's first five (teams are on Game Limits) */
-static s32 port_mp_pick = PORT_MP_PICK_SCENARIO;
-static s32 port_mp_pick_hover = -1;
-static s32 port_highlight_mpsettings;   /* the setup's bottom row, Load / Save Settings */
-static void portMpPickOpen(s32 kind);
-static u8 *portWsetRowText(void);   /* the CUSTOM tab's screens, beside the pick list */
-static u8 *portMpLengthText(void);
-static void portMpSetOpen(void);
+#define PORT_SCEN_LISTED SCENARIO_2v2   /* the overlay's Scenario list: Rare's first five (its Teams row does sides) */
+static u8 *portWsetRowText(void);   /* a port weapon set's name: custom, Random, Random Set */
+static u8 *portMpLengthText(void);  /* the limits in force, by Game Length preset name where one fits */
 #endif
 
+
 #ifndef TARGET_N64
-/* online lobby (port_mplobby.c): a row this machine may not change cannot be
- * highlighted, so it cannot be chosen */
+/* ONLINE LOBBY RULES on Rare's setup screen (port_mplobby.c), for a lobby that
+ * comes back here from a match: the host owns the match rows, and the rows
+ * that wait on every player's own pad (Character, Control Style) are the
+ * overlay's PLAYER tab online. A row that cannot be changed cannot be chosen. */
 static void portMpSetupDropReadOnly(void)
 {
-    if (!portMpLobbyRowEditable(PORT_MPROW_PLAYERS))        highlight_players = 0;
-    if (!portMpLobbyRowEditable(PORT_MPROW_SCENARIO))       highlight_scenario = 0;
-    if (!portMpLobbyRowEditable(PORT_MPROW_LEVEL))          highlight_gameselect = 0;
-    if (!portMpLobbyRowEditable(PORT_MPROW_LIMITS))         highlight_gamelength = 0;
-    if (!portMpLobbyRowEditable(PORT_MPROW_WEAPONS))        highlight_weaponselect = 0;
-    if (!portMpLobbyRowEditable(PORT_MPROW_HEALTH))         highlight_health = 0;
-    if (!portMpLobbyRowEditable(PORT_MPROW_PLAYER_OPTIONS)) highlight_controlstyle = 0;
-    if (!portMpLobbyRowEditable(PORT_MPROW_GAMEPLAY))       highlight_aimadjustment = 0;
-    if (!portMpLobbyRowEditable(PORT_MPROW_SETTINGS))       port_highlight_mpsettings = 0;
-    highlight_character = 0;   /* no Character row on PC (Player Options has it) */
+    if (!portMpLobbyRowEditable(PORT_MPROW_PLAYERS))  highlight_players = 0;
+    if (!portMpLobbyRowEditable(PORT_MPROW_SCENARIO)) highlight_scenario = 0;
+    if (!portMpLobbyRowEditable(PORT_MPROW_LEVEL))    highlight_gameselect = 0;
+    if (!portMpLobbyRowEditable(PORT_MPROW_LIMITS))   highlight_gamelength = 0;
+    if (!portMpLobbyRowEditable(PORT_MPROW_WEAPONS))  highlight_weaponselect = 0;
+    if (!portMpLobbyRowEditable(PORT_MPROW_HEALTH))   highlight_health = 0;
+    if (!portMpLobbyRowEditable(PORT_MPROW_GAMEPLAY)) highlight_aimadjustment = 0;
+    if (portMpLobbyActive())
+    {
+        highlight_character = 0;
+        highlight_controlstyle = 0;
+    }
 }
 
 /* a row's text colour: the vanilla unlock rule, then the lobby's */
@@ -9893,7 +5408,7 @@ static u32 portMpSetupRowColour(s32 unlocked, PortMpSetupRow row)
 }
 
 /* the setup's tabs and cursor. Online, START says what it does for this
- * player (port_mplobby.c) and the middle tab opens the LOBBY page. */
+ * player: the host's START, a guest's READY / UNREADY (port_mplobby.c). */
 static Gfx *portMpOptionsDrawTabs(Gfx *DL)
 {
     s32 enabled = 1;
@@ -9908,8 +5423,10 @@ static Gfx *portMpOptionsDrawTabs(Gfx *DL)
     {
         DL = frontAddTabLabel(DL, start, STARTTAB_TEXT_TOP, STARTTAB_TEXT_BOTTOM,
                               tab_start_highlight && enabled, enabled ? 0xFF : 0x70);
+#ifdef __EMSCRIPTEN__
         DL = frontAddTabLabel(DL, portMpLobbyViewTabLabel(), NEXTTAB_TEXT_TOP, NEXTTAB_TEXT_BOTTOM,
-                              tab_next_highlight, 0xFF);
+                              tab_next_highlight, 0xFF);   /* the browser's LOBBY page (port_mplobbyview.c) */
+#endif
     }
     return frontDrawCursor(DL);
 }
@@ -9965,9 +5482,6 @@ void interface_menu0E_mpoptions(void)
         highlight_health = 0;
         highlight_controlstyle = 0;
         highlight_aimadjustment = 0;
-#ifndef TARGET_N64
-        port_highlight_mpsettings = 0;
-#endif
 
         if (frontCheckCursorOnPreviousTab())
         {
@@ -9977,7 +5491,7 @@ void interface_menu0E_mpoptions(void)
         {
             tab_start_highlight = 1;
         }
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
         else if (portMpLobbyActive() && frontCheckCursorOnNextTab())
         {   /* online: the middle tab is the LOBBY page (port_mplobbyview.c) */
             tab_next_highlight = 1;
@@ -9990,27 +5504,6 @@ void interface_menu0E_mpoptions(void)
         else
         {
             s32 temp_f6 = cursor_v_pos;
-#ifndef TARGET_N64
-            /* PORT: Limits moved onto Game Length, so Health, Player Options
-             * and Gameplay Options sit one row higher and LOAD / SAVE SETTINGS
-             * takes the bottom row (0x119) */
-            if (temp_f6 >= 0x119)
-            {
-                port_highlight_mpsettings = 1;
-            }
-            else if ((temp_f6 >= 0x105) && (unlock_aim_sight))
-            {
-                highlight_aimadjustment = 1;
-            }
-            else if ((temp_f6 >= 0xF1) && (unlock_control_style))
-            {
-                highlight_controlstyle = 1;
-            }
-            else if ((temp_f6 >= 0xDD) && (unlock_handicap))
-            {
-                highlight_health = 1;
-            }
-#else
             if ((temp_f6 >= 0x119) && (unlock_aim_sight))
             {
                 highlight_aimadjustment = 1;
@@ -10027,7 +5520,6 @@ void interface_menu0E_mpoptions(void)
             {
                 highlight_character = 1;
             }
-#endif
             else if ((temp_f6 >= 0xC9) && (unlock_weapon_select))
             {
                 highlight_weaponselect = 1;
@@ -10054,7 +5546,7 @@ void interface_menu0E_mpoptions(void)
 #endif
     }
 
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
     if (portMpLobbyViewPageOpen() && portMpLobbyViewPageInterface())
     {
         return;   /* the chat's keyboard is up: it owns the input */
@@ -10077,7 +5569,7 @@ void interface_menu0E_mpoptions(void)
         {
             tab_start_selected = 1;
         }
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
         else if (tab_next_highlight)
         {
             portMpLobbyViewTogglePage();
@@ -10123,20 +5615,12 @@ void interface_menu0E_mpoptions(void)
         {
             aimadjust_selected = 1;
         }
-#ifndef TARGET_N64
-        else if (port_highlight_mpsettings)
-        {
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-            portMpSetOpen();
-            return;
-        }
-#endif
 
         sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
     }
     else if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON))
     {
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
         if (portMpLobbyViewPageOpen())
         {
             portMpLobbyViewClosePage();   /* B on the LOBBY page: back to the setup, still in the lobby */
@@ -10225,29 +5709,17 @@ void interface_menu0E_mpoptions(void)
     }
     if (gamelength_selected)
     {
-#ifndef TARGET_N64
-        portMpPickOpen(PORT_MP_PICK_LIMITS);   /* Game Limits: time, kills, lives, teams (no presets) */
-#else
         select_game_length();
-#endif
         return;
     }
     if (character_selected)
     {
-#ifndef TARGET_N64
-        portMpPickOpen(PORT_MP_PICK_LIMITS);   /* LIMITS: characters are on Player Options now */
-#else
         frontChangeMenu(MENU_MP_CHAR_SELECT, 0);
-#endif
         return;
     }
     if (weapon_selected)
     {
-#ifndef TARGET_N64
-        portMpPickOpen(PORT_MP_PICK_WEAPONS);  /* a list, like Scenario */
-#else
         incrementMPWeaponSet();
-#endif
         return;
     }
     if (health_selected)
@@ -10262,15 +5734,7 @@ void interface_menu0E_mpoptions(void)
     }
     if (aimadjust_selected)
     {
-#ifdef TARGET_N64
         advance_aim_settings_selection();
-#else
-        /* PORT: this row is "Multiplayer Options" - a sheet of the settings
-         * multiplayer keeps apart from solo. Rare's four-way Aim value it used
-         * to step is its first two rows. */
-        port_sheet_kind = PORT_SHEET_MPOPTS;
-        frontChangeMenu(MENU_PORT_SHEET, FALSE);
-#endif
     }
 }
 
@@ -10297,7 +5761,7 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
   #endif
   DL = frontSetupMenuBackground(DL);
   DL = microcode_constructor(DL);
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
   if (portMpLobbyViewPageOpen()) {
     /* online: the LOBBY page in place of the setup's rows */
     DL = portMpLobbyViewDrawPage(DL);
@@ -10357,11 +5821,7 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
 #endif
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
 
-#ifndef TARGET_N64
-  text = (u8 *) "Game Limits:\n";   /* opens Game Limits: time, kills, lives, teams */
-#else
   text = langGet(getStringID(LTITLE, TITLE_STR_80_GAMELENGTH));
-#endif
   textMeasure(&iStack24,&iStack28,text,ptrFontZurichBoldChars,ptrFontZurichBold,0);
   x = 0x39;
   y = 0xb5;
@@ -10399,7 +5859,6 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
 #endif
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
 
-#ifdef TARGET_N64 /* PORT: no Character row - characters are on Player Options, Limits on Game Length */
   text = langGet(getStringID(LTITLE, TITLE_STR_82_CHARACTER));
   textMeasure(&iStack24,&iStack28,text,ptrFontZurichBoldChars,ptrFontZurichBold,0);
   x = 0x39;
@@ -10414,13 +5873,8 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
     entry = 0x70;
   }
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
-#endif
 
-#ifndef TARGET_N64
-#define PORT_MPROW_UP 0x14   /* Health, Player Options and Gameplay Options: one row up */
-#else
 #define PORT_MPROW_UP 0
-#endif
   text = langGet(getStringID(LTITLE, TITLE_STR_83_HEALTH));
   textMeasure(&iStack24,&iStack28,text,ptrFontZurichBoldChars,ptrFontZurichBold,0);
   x = 0x39;
@@ -10440,15 +5894,7 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
 #endif
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
 
-#ifdef TARGET_N64
   text = langGet(getStringID(LTITLE, TITLE_STR_286_CONTROLSTYLE));
-#else
-  /* PORT: "Control Style" is PLAYER OPTIONS - the same
-   * per-player split screen, holding each player's controller, profile and
-   * control settings (menu11). The row under it, "Aim", is MULTIPLAYER
-   * OPTIONS - a sheet, so it shows no value beside it. */
-  text = (u8 *) "Player Options\n";
-#endif
   textMeasure(&iStack24,&iStack28,text,ptrFontZurichBoldChars,ptrFontZurichBold,0);
   x = 0x39;
   y = 0x105 - PORT_MPROW_UP;
@@ -10467,11 +5913,7 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
 #endif
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
 
-#ifdef TARGET_N64
   text = langGet(getStringID(LTITLE, TITLE_STR_84_AIM));
-#else
-  text = (u8 *) "Gameplay Options\n";   /* formerly "Multiplayer Options" */
-#endif
   textMeasure(&iStack24,&iStack28,text,ptrFontZurichBoldChars,ptrFontZurichBold,0);
   x = 0x39;
   y = 0x119 - PORT_MPROW_UP;
@@ -10490,17 +5932,6 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
 #endif
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
 
-#ifndef TARGET_N64
-  text = (u8 *) "Load / Save Settings\n";   /* where Gameplay Options was */
-  textMeasure(&iStack24,&iStack28,text,ptrFontZurichBoldChars,ptrFontZurichBold,0);
-  x = 0x39;
-  y = 0x119;
-  if (port_highlight_mpsettings) {
-    DL = microcode_constructor_related_to_menus(DL,0x37,0x118,iStack28 + 0x3c,0x127,0x32);
-  }
-  DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,
-                      portMpSetupRowColour(TRUE, PORT_MPROW_SETTINGS),viGetX(),viGetY(),0,0);
-#endif
 #undef PORT_MPROW_UP
 
   sprintf(acStack12,"%d",selected_num_players);
@@ -10561,7 +5992,6 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
   }
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
 
-#ifdef TARGET_N64 /* PORT: the row opens the Multiplayer Options sheet - no value beside it */
   text = langGet(mp_sight_adjust_table[aim_sight_adjustment].anonymous_0);
   x = 0xa0;
   y = 0x119;
@@ -10572,7 +6002,6 @@ Gfx * constructor_menu0E_mpoptions(Gfx *DL)
     entry = 0x70;
   }
   DL = frontPrintText(DL,&x,&y,text,ptrFontZurichBoldChars,ptrFontZurichBold,entry,viGetX(),viGetY(),0,0);
-#endif
 #ifndef TARGET_N64
   return portMpOptionsDrawTabs(DL);
 #else
@@ -11345,1654 +6774,6 @@ Gfx * constructor_menu10_mphandicap(Gfx *DL)
 
 
 
-#ifndef TARGET_N64
-//********************************************************************************************************
-//PLAYER OPTIONS (port) - what MENU_MP_CONTROL_STYLE is on the port
-//********************************************************************************************************
-/* Player Options replaces Rare's Control Style screen: each player assigns
- * their controller, then manages their profile and control settings.
- *
- * The screen keeps Rare's split (the same quadrants as the control style,
- * character and handicap screens), and each player drives their own panel with
- * their own controller. That is why it doesn't use the sheet system, which is
- * one page, one crosshair and player 1's buttons. A panel is a row list stepped
- * with that player's stick, D-pad or C buttons, with no crosshair.
- *
- * TWO PHASES:
- *   SEATING  players 2..n in turn press a button on the pad that is theirs
- *            (input_pc.c portInputAssignBeginEx). A pad already seated this
- *            pass cannot be taken again. Player 1 is never asked: if the press
- *            that opened this screen came from slot 0's pad, that pad is
- *            player 1's and is protected too; if it came from the keyboard or
- *            mouse, slot 0's pad is fair game for somebody else. Player 1
- *            skips a player with any button / key / click; an arm also gives
- *            up by itself after ten seconds. Skipped = that player keeps
- *            whatever they had.
- *   PANELS   every player at once: Profile, Style, Config, Always Walk,
- *            Detonate, Done. When everyone is Done the screen returns to the
- *            MP setup. B on a Done panel takes it back. L / R leaves at once
- *            (the wait screens' exit, portMpWaitScreenExitPressed).
- *
- * THE SETTINGS ARE EACH PLAYER'S OWN [input] padN_* keys, written as they
- * change; a PROFILE (port/src/port_profiles.c) is a named file of them.
- * docs/port/mp-player-options.md. */
-extern s32 portInputAssignBeginEx(s32 slot, s32 excludeMask);
-extern s32 portInputAssignTick(void);
-extern s32 portInputAssignTake(void);
-extern void portInputAssignCancel(void);
-extern s32 portInputSlotAnyButtonDown(s32 slot);
-extern s32 portInputSlotDevice(s32 slot);
-extern s32 portInputStyleRaw(s32 slot);
-extern const char *portInputStyleName(s32 code);
-extern s32 portInputDeviceModeIsN64(s32 dev);
-extern const char *portInputDeviceLabel(s32 dev);
-extern s32 portInputLayoutFitsSlot(s32 slot, s32 i);
-extern s32 portJoyPortPadOptGet(s32 pad, s32 which);
-extern void portJoyPortPadOptSet(s32 pad, s32 which, s32 v);
-extern s32 portProfileCount(void);
-extern void portProfileRescan(void);
-extern const char *portProfileName(s32 i);
-extern const char *portProfileActive(s32 player);
-extern s32 portProfileSeatOf(const char *name);
-#include "port_mpstats.h" /* the Player Options Stats page */
-extern s32 portProfileLoad(s32 player, s32 i);
-extern s32 portProfileSave(s32 player, const char *name);
-extern void portProfileClear(s32 player);
-extern s32 portProfileDelete(s32 player, const char *name);
-extern s32 portProfileNameMax(void);
-extern void portInputDeviceModeSet(s32 dev, s32 isN64);
-extern s32 portPlayerLookUpright(s32 player);   /* options.c: 1 upright, 0 reverse */
-extern s32 portPlayerLookAhead(s32 player);     /* options.c: 1 on, 0 off */
-extern s32 portPlayerAutoAim(s32 player);       /* options.c: 1 on, 0 off */
-extern s32 portPlayerCrosshairColor(s32 player); /* video.c: own (2+ players) or the global; -1 = red */
-extern void portPlayerCrosshairSet(s32 player, s32 rgb);
-extern s32 portPlayerCrosshairOwn(s32 player);   /* video.c: -2 none, -1 red, else 0xRRGGBB */
-
-/* The row's colour is the player's own, else the global; not portPlayerCrosshairColor,
- * whose in-match rule always answers the global in the front end, so left /
- * right would never move it. */
-static s32 portPpoXhairColor(s32 i)
-{
-    const s32 own = portPlayerCrosshairOwn(i);
-
-    return (own >= -1) ? own : portCrosshairColor();
-}
-
-enum { PORT_PPO_SEATING, PORT_PPO_PANELS };
-/* no Always Walk row - Walk is a held bind and nothing else */
-enum { PORT_PPO_ROW_PROFILE,
-       PORT_PPO_ROW_CHAR,      /* the player's MP character (was the Character screen) */
-       PORT_PPO_ROW_STYLE, PORT_PPO_ROW_CONFIG, PORT_PPO_ROW_LOOK,
-       PORT_PPO_ROW_LOOKAHEAD, /* Look Ahead */
-       PORT_PPO_ROW_AUTOAIM,   /* read when Force Auto Aim is PP */
-       PORT_PPO_ROW_XHAIR,     /* crosshair colour (replaced the detonate row) */
-       PORT_PPO_ROW_DONE, PORT_PPO_ROW_COUNT };
-enum { PORT_PPO_VIEW_ROWS, PORT_PPO_VIEW_LIST, PORT_PPO_VIEW_KEYS,
-       PORT_PPO_VIEW_STATS,    /* lifetime MP stats, Player Options only */
-       PORT_PPO_VIEW_CHAR };   /* Rare's character carousel, in this panel only */
-#define PORT_PPO_STATS_PAGES 3   /* Record, Shooting, Awards */
-#define PORT_PPO_STATS_LINES 8   /* lines a page shows; Awards scrolls through its nineteen */
-
-#define PORT_PPO_PANEL_H    0x8C   /* Rare's quadrant, as menu11 / 0F / 10 draw it */
-#define PORT_PPO_HEAD_Y     7      /* from the panel's top */
-/* EIGHT ROWS: at a pitch of 15 the four-way capture clipped "Done" at the
- * quadrant's foot, so the panel rows close up to 14 (the last row's text ends ~132). */
-#define PORT_PPO_ROW_Y0     22
-#define PORT_PPO_ROW_PITCH  14
-/* the main rows only: nine of them fit the quadrant at this pitch */
-#define PORT_PPO_MAIN_Y0    18
-#define PORT_PPO_MAIN_PITCH 13
-#define PORT_PPO_LIST_LINES 6
-#define PORT_PPO_PAD_X      10     /* panel edge to the text */
-
-struct PortPpoPanel {
-    s32 view;
-    s32 row;
-    s32 done;
-    s32 armed;          /* FALSE until every button has been let go once: the press that seated the player, or opened the screen, is not a pick */
-    s32 listPick;
-    s32 listTop;
-    s32 listN;          /* profiles in the list when listPick was set */
-    char listName[48];  /* the profile listPick named, if it named one */
-    s32 stickDir;       /* portPpoNav: the held push, 0 none */
-    f32 stickWait;
-    s32 listMode;                   /* PORT_PPO_LIST_*: the menu, Load, "Delete Which?", "Delete NAME?" */
-    char delName[48];               /* PORT_PPO_LIST_DELSURE: the profile to go */
-    s32 statsPage;                  /* PORT_PPO_VIEW_STATS: 0 record, 1 shooting, 2 awards */
-    s32 statsScroll;                /* the Awards page's first line */
-    s32 stats[PORT_MPSTAT_COUNT];   /* the profile's totals, read as the page opened */
-};
-static struct PortPpoPanel port_ppo[MAX_PLAYER_COUNT];
-static s32 port_ppo_phase;
-static s32 port_ppo_seat;      /* SEATING: the player being asked, 1..n-1 */
-static s32 port_ppo_exclude;   /* SEATING: slots whose pad is spoken for */
-static s32 port_ppo_p1pad;     /* player 1 is on slot 0's pad (else keyboard and mouse) */
-
-/* The local pad that steers player i's panel (port_mplobby.c): offline the
- * player's own; online this machine's pad 0 steers its own player only, and
- * everyone else's panel (-1) is theirs to steer, on their machine. */
-static s32 portPpoPad(s32 i)
-{
-    return portMpLobbyPlayerPad(i);
-}
-
-/* online: this machine sets up one player - its panel alone, centred */
-static s32 portPpoSolo(void)
-{
-    return portMpLobbyLocalPlayer() >= 0;
-}
-
-static void portPpoPanelRect(s32 i, s32 n, s32 *px, s32 *py, s32 *pw)
-{
-    if (portPpoSolo())
-    {
-        *px = 0x26;
-        *pw = 0x15E;
-        *py = 0x1E + (PORT_PPO_PANEL_H >> 1);
-        (void) i;
-    }
-    else if (n == 2)
-    {
-        *px = 0x26;
-        *pw = 0x15E;
-        *py = ((i > 0) ? PORT_PPO_PANEL_H : 0) + 0x1E;
-    }
-    else
-    {
-        *px = ((i & 1) ? 0xAF : 0) + 0x26;
-        *pw = 0xAF;
-        *py = ((i >= 2) ? PORT_PPO_PANEL_H : 0) + 0x1E;
-    }
-}
-
-static void portPpoBeginPanels(s32 n)
-{
-    s32 i;
-
-    port_ppo_phase = PORT_PPO_PANELS;
-    for (i = 0; i < MAX_PLAYER_COUNT; i++)
-    {
-        memset(&port_ppo[i], 0, sizeof(port_ppo[i]));
-    }
-    (void) n;
-}
-
-static void portPpoSeatNext(s32 n)
-{
-    for (;;)
-    {
-        port_ppo_seat++;
-        if (port_ppo_seat >= n)
-        {
-            portPpoBeginPanels(n);
-            return;
-        }
-        if (portInputAssignBeginEx(port_ppo_seat, port_ppo_exclude))
-        {
-            return;
-        }
-    }
-}
-
-static void portPpoCharOpen(s32 i);
-static void portPpoKeysOpen(s32 i, const char *title, const char *start);
-
-static void portPpoInit(void)
-{
-    extern char *getenv(const char *);
-    const char *e = getenv("GE_PPO");   /* capture harness, never gemp.ini: rows | list | keys = skip the seating, open on that view */
-    const s32 n = get_selected_num_players();
-    s32 i;
-
-    portInputAssignCancel();
-    /* the press that chose "Player Options" is still down: whose was it? */
-    port_ppo_p1pad = portInputSlotAnyButtonDown(PLAYER_1) != 0;
-    port_ppo_exclude = port_ppo_p1pad ? 1 : 0;
-    if (portPpoSolo())
-    {   /* online: one player here, on this machine's own devices - no seating */
-        portPpoBeginPanels(n);
-        return;
-    }
-    port_ppo_phase = PORT_PPO_SEATING;
-    port_ppo_seat = 0;
-    if (e != NULL && e[0] != '\0')
-    {
-        portPpoBeginPanels(n);
-        for (i = 0; i < MAX_PLAYER_COUNT; i++)
-        {
-            port_ppo[i].view = (e[0] == 'l') ? PORT_PPO_VIEW_LIST
-                             : (e[0] == 's') ? PORT_PPO_VIEW_STATS : PORT_PPO_VIEW_ROWS;
-            portMpStatsLoad(portProfileActive(i), port_ppo[i].stats);   /* GE_PPO=stats[2]: page 2 */
-            port_ppo[i].statsPage = (e[0] == 's' && e[1] && e[2] && e[3] && e[4]) ? ((e[5] == '2') ? 1 : (e[5] == '3') ? 2 : 0) : 0;
-            port_ppo[i].statsScroll = 0;
-            port_ppo[i].listN = portProfileCount();   /* the list as it opens */
-        }
-        if (e[0] == 'c')
-        {   /* GE_PPO=char: player 1's carousel, the other panels on their rows */
-            portPpoCharOpen(PLAYER_1);
-        }
-        else if (e[0] == 'k')
-        {   /* GE_PPO=keys: player 1's name on the keyboard, "BOND" typed */
-            portPpoKeysOpen(PLAYER_1, NULL, "BOND");
-        }
-        return;
-    }
-    portPpoSeatNext(n);
-}
-
-/* This player's step this tick: 0 none, else 1 right, 2 left, 3 down, 4 up.
- * D-pad and C buttons step once a press; the stick steps at once and then
- * repeats while held - the on-screen keyboard's feel (portOskStickStep), kept
- * per player here because four people are steering at once. */
-static s32 portPpoNav(s32 i)
-{
-    struct PortPpoPanel *p = &port_ppo[i];
-    const s32 pad = portPpoPad(i);
-    const s32 rawX = (pad >= 0) ? joyGetStickX(pad) : 0;
-    const s32 rawY = (pad >= 0) ? joyGetStickY(pad) : 0;
-    const s32 magX = (rawX < 0) ? -rawX : rawX;
-    const s32 magY = (rawY < 0) ? -rawY : rawY;
-    s32 dir;
-    s32 mag;
-    f32 t;
-
-    if (pad < 0)
-    {
-        return 0;
-    }
-    dir = joyGetButtonsPressedThisFrame(pad, R_JPAD | R_CBUTTONS) ? 1
-        : joyGetButtonsPressedThisFrame(pad, L_JPAD | L_CBUTTONS) ? 2
-        : joyGetButtonsPressedThisFrame(pad, D_JPAD | D_CBUTTONS) ? 3
-        : joyGetButtonsPressedThisFrame(pad, U_JPAD | U_CBUTTONS) ? 4 : 0;
-    if (dir != 0)
-    {   /* ONE KEY IS OFTEN BOTH a C button and the stick (W A S D): the push
-         * is already seen, or the next tick steps again - portNavStickDir */
-        p->stickDir = portNavStickDir(pad);
-        p->stickWait = PORT_OSK_REPEAT_FIRST;
-        return dir;
-    }
-
-    if (magX < magY)
-    {
-        mag = magY;
-        dir = (rawY > 0) ? 4 : 3;   /* N64 stick Y is positive UP */
-    }
-    else
-    {
-        mag = magX;
-        dir = (rawX > 0) ? 1 : 2;
-    }
-    if (mag <= PORT_OSK_STICK_DEAD)
-    {
-        p->stickDir = 0;
-        p->stickWait = 0.0f;
-        return 0;
-    }
-    if (dir != p->stickDir)
-    {
-        p->stickDir = dir;
-        p->stickWait = PORT_OSK_REPEAT_FIRST;
-        return dir;
-    }
-    p->stickWait -= (f32) g_GlobalTimerDelta / 60.0f;   /* delta is in 60Hz FIELDS */
-    if (p->stickWait > 0.0f)
-    {
-        return 0;
-    }
-    if (mag > PORT_OSK_STICK_FULL)
-    {
-        mag = PORT_OSK_STICK_FULL;
-    }
-    t = (f32) (mag - PORT_OSK_STICK_DEAD) / (f32) (PORT_OSK_STICK_FULL - PORT_OSK_STICK_DEAD);
-    p->stickWait = PORT_OSK_REPEAT_SLOW + (PORT_OSK_REPEAT_FAST - PORT_OSK_REPEAT_SLOW) * t;
-    return dir;
-}
-
-/* THE MOUSE on Player Options. It steers the panel pad 0 steers (this
- * machine's keyboard and mouse are part of pad 0: player 1 offline, our own
- * player online). Moving it lights the row under it; a click is that row's A
- * (Mouse Left is A in the menus, port_kbmmenu.c), and a click on no row does
- * nothing. Its crosshair shows while it is the last thing used. */
-static s32 portPpoListCount(s32 i);
-
-static struct
-{
-    f32 x, y;
-    s32 seen;      /* a position has been read */
-    s32 moved;     /* this tick */
-    s32 clicked;   /* this tick */
-    s32 active;    /* the mouse, not the pad or keys, was the last thing used */
-} port_ppo_mouse;
-
-static void portPpoMouseSample(void)
-{
-    extern s32 portMouseMenuPos(f32 *x, f32 *y, f32 l, f32 t, f32 w, f32 h);
-    extern s32 portMouseClickPressed(void);
-    extern s32 portConIsOpen(void);
-    f32 x = port_ppo_mouse.x;
-    f32 y = port_ppo_mouse.y;
-
-    port_ppo_mouse.clicked = portMouseClickPressed();
-    port_ppo_mouse.moved = FALSE;
-    if (!portConIsOpen()
-        && portMouseMenuPos(&x, &y, getPlayer_c_screenleft(), getPlayer_c_screentop(),
-                            getPlayer_c_screenwidth(), getPlayer_c_screenheight()))
-    {
-        port_ppo_mouse.moved = port_ppo_mouse.seen && (x != port_ppo_mouse.x || y != port_ppo_mouse.y);
-        port_ppo_mouse.x = x;
-        port_ppo_mouse.y = y;
-        port_ppo_mouse.seen = TRUE;
-    }
-    if (port_ppo_mouse.moved || port_ppo_mouse.clicked)
-    {
-        port_ppo_mouse.active = TRUE;
-    }
-}
-
-/* the row (rows view) or list line (list view) of panel i under the mouse;
- * FALSE = none */
-static s32 portPpoMouseItem(s32 i, s32 *item)
-{
-    const struct PortPpoPanel *p = &port_ppo[i];
-    const s32 mx = (s32) port_ppo_mouse.x;
-    const s32 my = (s32) port_ppo_mouse.y;
-    s32 px, py, pw, top, pitch, count, k;
-
-    portPpoPanelRect(i, get_selected_num_players(), &px, &py, &pw);
-    if (!port_ppo_mouse.seen || mx < px + 7 || mx >= px + pw - 7)
-    {
-        return FALSE;
-    }
-    if (p->view == PORT_PPO_VIEW_ROWS)
-    {
-        top = py + PORT_PPO_MAIN_Y0 - 1;
-        pitch = PORT_PPO_MAIN_PITCH;
-        count = PORT_PPO_ROW_COUNT;
-    }
-    else if (p->view == PORT_PPO_VIEW_LIST)
-    {
-        top = py + PORT_PPO_ROW_Y0 - 1;
-        pitch = PORT_PPO_ROW_PITCH;
-        count = PORT_PPO_LIST_LINES;
-    }
-    else
-    {
-        return FALSE;
-    }
-    if (my < top)
-    {
-        return FALSE;
-    }
-    k = (my - top) / pitch;
-    if (k >= count)
-    {
-        return FALSE;
-    }
-    if (p->view == PORT_PPO_VIEW_LIST)
-    {
-        k += p->listTop;
-        if (k >= portPpoListCount(i))
-        {
-            return FALSE;
-        }
-    }
-    *item = k;
-    return TRUE;
-}
-
-/* panel i's mouse, before its tick reads the pad: the row under the
- * pointer becomes the lit one. Returns FALSE when a click landed on no row
- * (its A must not act on the lit row). */
-static s32 portPpoMouseSteer(s32 i)
-{
-    struct PortPpoPanel *p = &port_ppo[i];
-    s32 item;
-
-    if (portPpoPad(i) != 0 || !(port_ppo_mouse.moved || port_ppo_mouse.clicked))
-    {
-        return TRUE;
-    }
-    if (!portPpoMouseItem(i, &item))
-    {
-        return !port_ppo_mouse.clicked;
-    }
-    if (p->view == PORT_PPO_VIEW_ROWS)
-    {
-        p->row = item;
-    }
-    else
-    {
-        p->listPick = item;
-    }
-    return TRUE;
-}
-
-/* the pointer, over the panels, while the mouse is in use */
-static Gfx *portPpoDrawMouse(Gfx *DL)
-{
-    const f32 hx = cursor_h_pos;
-    const f32 hy = cursor_v_pos;
-
-    if (!port_ppo_mouse.active || !port_ppo_mouse.seen || portOskIsOpen())
-    {
-        return DL;
-    }
-    gDPSetScissor(DL++, G_SC_NON_INTERLACE, 0, 0, viGetX(), viGetY());
-    cursor_h_pos = port_ppo_mouse.x;
-    cursor_v_pos = port_ppo_mouse.y;
-    DL = frontDrawCursor(DL);
-    cursor_h_pos = hx;
-    cursor_v_pos = hy;
-    return DL;
-}
-
-/* the pad this player's Style and Config rows act on, or -1: an empty slot,
- * or player 1 on the keyboard (slot 0's pad, if any, is not what they hold) */
-static s32 portPpoDevice(s32 i)
-{
-    const s32 pad = portPpoPad(i);   /* online, this machine's player is on pad 0 */
-
-    if (pad < 0 || (pad == PLAYER_1 && !port_ppo_p1pad))
-    {
-        return -1;
-    }
-    return portInputSlotDevice(pad);
-}
-
-static s32 portPpoConfigFits(s32 i)
-{
-    s32 c;
-
-    for (c = 0; c < portInputLayoutCount(); c++)
-    {
-        if (portInputLayoutFitsSlot(i, c))
-        {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-static s32 portPpoRowDisabled(s32 i, s32 row)
-{
-    const s32 dev = portPpoDevice(i);
-
-    if (row == PORT_PPO_ROW_STYLE)
-    {   /* any pad: the row is the input mode AND the style (portPpoRowStep) */
-        return dev < 0;
-    }
-    if (row == PORT_PPO_ROW_CONFIG)
-    {
-        return dev < 0 || !portPpoConfigFits(i);
-    }
-    return FALSE;
-}
-
-static const char *portPpoRowLabel(s32 row)
-{
-    static const char *const label[PORT_PPO_ROW_COUNT] = {
-        "Profile\n", "Character\n", "Style\n", "Config\n", "Look Up/Down\n", "Look Ahead\n", "Auto-Aim\n", "Crosshair\n", "Done\n",
-    };
-
-    return label[row];
-}
-
-static const char *portPpoRowValue(s32 i, s32 row)
-{
-    static char text[MAX_PLAYER_COUNT][48];
-    const s32 dev = portPpoDevice(i);
-
-    text[i][0] = '\0';
-    switch (row)
-    {
-        case PORT_PPO_ROW_PROFILE:
-            /* no value: the panel's heading already names the profile */
-            break;
-        case PORT_PPO_ROW_CHAR:
-            /* no value: A opens the carousel, which shows the pick */
-            break;
-        case PORT_PPO_ROW_STYLE:
-        {
-            const s32 code = portInputStyleRaw(i);
-
-            /* One list: "Port" (the port drives the pad directly), then the
-             * N64 styles 1.1 .. 2.4. "Auto" is shown, never offered, for an
-             * N64-mode pad with no style picked. */
-            /* Player 1 on keyboard and mouse shows "KBM": it has no style and no bind config,
-             * so both rows are grey (portPpoDevice answers -1). */
-            snprintf(text[i], sizeof(text[i]), "%s\n", (i == PLAYER_1 && !port_ppo_p1pad) ? "KBM"
-                     : (dev < 0) ? "-"
-                     : !portInputDeviceModeIsN64(dev) ? "Port"
-                     : (code < 0) ? "Auto" : portInputStyleName(code));
-            break;
-        }
-        case PORT_PPO_ROW_LOOK:
-            /* Rare's own names for look inversion, as the General Settings
-             * sheet and the watch spell them; Reverse (Rare's default) =
-             * inverted. */
-            snprintf(text[i], sizeof(text[i]), "%s\n", portPlayerLookUpright(i) ? "Upright" : "Reverse");
-            break;
-        case PORT_PPO_ROW_LOOKAHEAD:
-            /* Rare's own option, its own words (the GENERAL SETTINGS sheet's On / Off) */
-            snprintf(text[i], sizeof(text[i]), "%s\n", portPlayerLookAhead(i) ? "On" : "Off");
-            break;
-        case PORT_PPO_ROW_AUTOAIM:
-            snprintf(text[i], sizeof(text[i]), "%s\n", portPlayerAutoAim(i) ? "On" : "Off");
-            break;
-        case PORT_PPO_ROW_CONFIG:
-        {
-            /* a fresh install has picked no config: name the one the pad is on */
-            const char *a = (dev < 0) ? "-" : portInputLayoutShown(dev);
-
-            snprintf(text[i], sizeof(text[i]), "%s\n", (a != NULL && a[0] != '\0') ? a : "None");
-            break;
-        }
-        case PORT_PPO_ROW_XHAIR:
-        {   /* the colour in force for this player: their own, else the global */
-            const s32 rgb = portPpoXhairColor(i);
-            s32 k;
-            const char *name = "Custom\n";
-
-            for (k = 0; k < PORT_XHAIR_COUNT; k++)
-            {
-                if (port_xhair_rgb[k] == rgb)
-                {
-                    name = port_xhair_name[k];
-                }
-            }
-            snprintf(text[i], sizeof(text[i]), "%s", name);
-            break;
-        }
-        default:
-            break;
-    }
-    return text[i];
-}
-
-static void portPpoRowStep(s32 i, s32 row, s32 dir)
-{
-    const s32 dev = portPpoDevice(i);
-
-    if (portPpoRowDisabled(i, row))
-    {
-        return;
-    }
-    if (row == PORT_PPO_ROW_STYLE)
-    {   /* Position 0 is Port mode, 1..8 the styles; picking a style also sets
-         * N64 mode (padN_inputmode), while picking Port keeps the stored style
-         * for next time. From "Auto" or a "2.x P2" code, right goes to 1.1 and
-         * left to Port. */
-        extern s32 portInputDeviceIsRaphnet(s32 dev);
-        const s32 code = portInputStyleRaw(i);
-        const s32 cur = !portInputDeviceModeIsN64(dev) ? 0 : (code >= 0 && code <= 7) ? code + 1 : -1;
-        /* a raphnet is always N64 - the mode setter refuses Port - so
-         * its row cycles the eight styles only, 2.4 wrapping to 1.1 */
-        const s32 next = portInputDeviceIsRaphnet(dev)
-                       ? ((cur < 0) ? ((dir > 0) ? 1 : 8) : ((cur - 1 + dir + 8) % 8) + 1)
-                       : (cur < 0) ? ((dir > 0) ? 1 : 0) : (cur + dir + 9) % 9;
-
-        if (next == 0)
-        {
-            portInputDeviceModeSet(dev, FALSE);
-        }
-        else
-        {
-            if (!portInputDeviceModeIsN64(dev))
-            {
-                portInputDeviceModeSet(dev, TRUE);
-            }
-            portInputDeviceStyleSet(dev, next - 1);
-        }
-    }
-    else if (row == PORT_PPO_ROW_LOOK)
-    {
-        portJoyPortPadOptSet(i, 2, !portPlayerLookUpright(i));
-    }
-    else if (row == PORT_PPO_ROW_LOOKAHEAD)
-    {
-        portJoyPortPadOptSet(i, 3, !portPlayerLookAhead(i));
-    }
-    else if (row == PORT_PPO_ROW_AUTOAIM)
-    {
-        portJoyPortPadOptSet(i, 4, !portPlayerAutoAim(i));
-    }
-    else if (row == PORT_PPO_ROW_CONFIG)
-    {   /* the next bind config MADE FOR THIS PAD (portInputLayoutFitsSlot),
-         * stepping from the one in use when none was picked */
-        const char *active = portInputLayoutShown(dev);
-        const s32 n = portInputLayoutCount();
-        s32 cur = -1;
-        s32 c, k;
-
-        for (c = 0; c < n; c++)
-        {
-            if (active != NULL && strcmp(portInputLayoutName(c), active) == 0)
-            {
-                cur = c;
-                break;
-            }
-        }
-        for (k = 1; k <= n; k++)
-        {
-            c = (((cur < 0 && dir < 0) ? 0 : cur) + dir * k) % n;
-            if (c < 0)
-            {
-                c += n;
-            }
-            if (portInputLayoutFitsSlot(i, c))
-            {
-                if (c != cur)
-                {
-                    portInputLayoutApply(dev, c);
-                }
-                break;
-            }
-        }
-    }
-    else if (row == PORT_PPO_ROW_XHAIR)
-    {   /* the folder's colour list, from the colour in force, wrapping */
-        const s32 rgb = portPpoXhairColor(i);
-        s32 k = 0;
-        s32 at;
-
-        for (at = 0; at < PORT_XHAIR_COUNT; at++)
-        {
-            if (port_xhair_rgb[at] == rgb)
-            {
-                k = at;
-                break;
-            }
-        }
-        k = (k + ((dir < 0) ? PORT_XHAIR_COUNT - 1 : 1)) % PORT_XHAIR_COUNT;
-        portPlayerCrosshairSet(i, port_xhair_rgb[k]);
-    }
-}
-
-/* THE PROFILE MENU: the Profile row opens four entries:
- *
- *   New      the name keyboard (New Profile)
- *   Load     "Load Profile": every file in Data/Profiles, then - for a player
- *            who has one loaded - No Profile (unload)
- *   Delete   "Delete Which?" (the profiles), then "Delete NAME?" No / Yes
- *   Stats    the loaded profile's Stats page
- *
- * Load / Delete are greyed with no profiles on disk, Stats with none loaded. B
- * steps back one level. A profile loaded by another player is listed greyed as
- * "NAME (P2)" and cannot be picked (one player per profile). There is no Save
- * entry: a loaded profile saves itself (port_profiles.c AUTOSAVE). */
-enum { PORT_PPO_LIST_TOP, PORT_PPO_LIST_LOAD, PORT_PPO_LIST_DELWHICH, PORT_PPO_LIST_DELSURE };
-enum { PORT_PPO_PICK_LOAD, PORT_PPO_PICK_NEW, PORT_PPO_PICK_DELETE, PORT_PPO_PICK_STATS, PORT_PPO_PICK_NONE,
-       PORT_PPO_PICK_DEL_NO, PORT_PPO_PICK_DEL_YES, PORT_PPO_PICK_OPENLOAD };
-
-static s32 portPpoListCount(s32 i)
-{
-    switch (port_ppo[i].listMode)
-    {
-        case PORT_PPO_LIST_TOP:      return 4;
-        case PORT_PPO_LIST_LOAD:     return portProfileCount() + ((portProfileActive(i)[0] != '\0') ? 1 : 0);
-        case PORT_PPO_LIST_DELWHICH: return portProfileCount();
-        default:                     return 2;
-    }
-}
-
-static s32 portPpoListKind(s32 i, s32 idx)
-{
-    switch (port_ppo[i].listMode)
-    {
-        case PORT_PPO_LIST_TOP:
-            return (idx == 0) ? PORT_PPO_PICK_NEW : (idx == 1) ? PORT_PPO_PICK_OPENLOAD
-                 : (idx == 2) ? PORT_PPO_PICK_DELETE : PORT_PPO_PICK_STATS;
-        case PORT_PPO_LIST_LOAD:
-            return (idx < portProfileCount()) ? PORT_PPO_PICK_LOAD : PORT_PPO_PICK_NONE;
-        case PORT_PPO_LIST_DELWHICH:
-            return PORT_PPO_PICK_LOAD;   /* a profile - the pick deletes rather than loads */
-        default:
-            return (idx == 0) ? PORT_PPO_PICK_DEL_NO : PORT_PPO_PICK_DEL_YES;
-    }
-}
-
-/* list entry idx is a profile sitting in ANOTHER seat */
-static s32 portPpoListTaken(s32 i, s32 idx)
-{
-    s32 seat;
-
-    if (portPpoListKind(i, idx) != PORT_PPO_PICK_LOAD)
-    {
-        return FALSE;
-    }
-    seat = portProfileSeatOf(portProfileName(idx));
-    return seat >= 0 && seat != i;
-}
-
-/* greyed and not a pick: another seat's profile, or a menu entry with nothing behind it */
-static s32 portPpoListGrey(s32 i, s32 idx)
-{
-    switch (portPpoListKind(i, idx))
-    {
-        case PORT_PPO_PICK_OPENLOAD:
-        case PORT_PPO_PICK_DELETE:   return portProfileCount() == 0;
-        case PORT_PPO_PICK_STATS:    return portProfileActive(i)[0] == '\0';
-        default:                     return portPpoListTaken(i, idx);
-    }
-}
-
-static const char *portPpoListText(s32 i, s32 idx)
-{
-    static char text[MAX_PLAYER_COUNT][48];
-
-    switch (portPpoListKind(i, idx))
-    {
-        case PORT_PPO_PICK_LOAD:
-            if (portPpoListTaken(i, idx))
-            {
-                snprintf(text[i], sizeof(text[i]), "%s (P%d)\n", portProfileName(idx),
-                         (int) portProfileSeatOf(portProfileName(idx)) + 1);
-            }
-            else
-            {
-                snprintf(text[i], sizeof(text[i]), "%s\n", portProfileName(idx));
-            }
-            break;
-        case PORT_PPO_PICK_NEW:      snprintf(text[i], sizeof(text[i]), "New\n"); break;
-        case PORT_PPO_PICK_OPENLOAD: snprintf(text[i], sizeof(text[i]), "Load\n"); break;
-        case PORT_PPO_PICK_DELETE:   snprintf(text[i], sizeof(text[i]), "Delete\n"); break;
-        case PORT_PPO_PICK_STATS:    snprintf(text[i], sizeof(text[i]), "Stats\n"); break;
-        case PORT_PPO_PICK_DEL_NO:   snprintf(text[i], sizeof(text[i]), "No\n"); break;
-        case PORT_PPO_PICK_DEL_YES:  snprintf(text[i], sizeof(text[i]), "Yes, Delete\n"); break;
-        default:                     snprintf(text[i], sizeof(text[i]), "No Profile\n"); break;
-    }
-    return text[i];
-}
-
-/* switch the list to `mode`, the highlight on `pick` */
-static void portPpoListMode(s32 i, s32 mode, s32 pick)
-{
-    struct PortPpoPanel *p = &port_ppo[i];
-
-    p->listMode = mode;
-    p->listPick = pick;
-    p->listTop = (pick >= PORT_PPO_LIST_LINES) ? pick - PORT_PPO_LIST_LINES + 1 : 0;
-    p->listN = portProfileCount();
-    p->listName[0] = '\0';
-}
-
-static void portPpoListOpen(s32 i)
-{
-    struct PortPpoPanel *p = &port_ppo[i];
-
-    portProfileRescan();   /* somebody else may have saved one a moment ago */
-    p->view = PORT_PPO_VIEW_LIST;
-    portPpoListMode(i, PORT_PPO_LIST_TOP, 0);
-}
-
-static s32 portPpoNameChar(char c);
-
-/* A new profile's name, on the keyboard (port_osk.c) - steered by the
- * player's own pad. One keyboard at a time: a second player waits. */
-static void portPpoKeysOpen(s32 i, const char *title, const char *start)
-{
-    PortOskRequest ask;
-    char heading[24];
-
-    if (portOskIsOpen())
-    {
-        return;
-    }
-    snprintf(heading, sizeof(heading), "PLAYER %d NAME", (int) i + 1);
-    memset(&ask, 0, sizeof(ask));
-    ask.title = (title != NULL) ? title : heading;
-    ask.start = start;
-    ask.maxLen = portProfileNameMax();
-    ask.allow = portPpoNameChar;
-    ask.pad = portPpoPad(i);
-    portOskOpen(&ask);
-    port_ppo[i].view = PORT_PPO_VIEW_KEYS;
-}
-
-/* The Character row's A: Rare's carousel in this player's panel only, on
- * Rare's own per-player state (mp_char_*_select_player and friends), so the
- * other panels carry on. init_menu0f_mpcharsel's texture loads come first;
- * texLoad keeps what the pool already holds. */
-static void portPpoCharOpen(s32 i)
-{
-    const s32 cur = (player_char[i] >= 0) ? player_char[i] : i;
-    s32 c;
-
-    for (c = 0; c < PORT_MP_CHAR_COUNT; c++)
-    {
-        s32 k;
-
-        for (k = 0; k < 4; k++)
-        {
-            if (mpcharselimages[mp_chr_setup[c].select_photo * 4 + k].index < (u32)(MAX_TEXTURES - 1))
-            {
-                texLoadFromTextureNum(mpcharselimages[mp_chr_setup[c].select_photo * 4 + k].index, 0);
-            }
-        }
-    }
-    mp_char_cur_select_player[i] = portMpCharPos(cur);   /* positions in the shown order */
-    mp_char_prev_select_player[i] = portMpCharPos(cur);
-    mp_char_select_scroll_offset[i] = 0;
-    player_has_selected_char[i] = 0;
-    size_mp_select_image_player[i] = 0;
-    port_ppo[i].view = PORT_PPO_VIEW_CHAR;
-}
-
-/* interface_menu0F_mpcharsel's loop body for one player. A picks (the portrait
- * grows, then the panel goes back to its rows); B backs out with the character
- * as it was. */
-static void portPpoCharTick(s32 i)
-{
-    const s32 step30 = (g_ClockTimer > 0);
-    const s32 pad = portPpoPad(i);
-    s32 at;
-
-    if (pad < 0)
-    {
-        return;   /* another machine's player: they steer it there */
-    }
-
-    if (player_has_selected_char[i])
-    {
-        if (step30 && (size_mp_select_image_player[i] < 0xb) && MPCHARSEL_SLIDE_IDLE(i))
-        {
-            size_mp_select_image_player[i]++;
-        }
-        if (size_mp_select_image_player[i] >= 0xb)
-        {
-            port_ppo[i].view = PORT_PPO_VIEW_ROWS;
-            return;
-        }
-    }
-    else if (joyGetButtonsPressedThisFrame(pad, B_BUTTON))
-    {
-        port_ppo[i].view = PORT_PPO_VIEW_ROWS;
-        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        return;
-    }
-    else if (joyGetButtonsPressedThisFrame(pad, L_JPAD | L_CBUTTONS))
-    {
-        if (mp_char_cur_select_player[i] > 0)
-        {
-            mp_char_cur_select_player[i]--;
-        }
-    }
-    else if (joyGetButtonsPressedThisFrame(pad, R_JPAD | R_CBUTTONS))
-    {
-        if (mp_char_cur_select_player[i] < (num_chars_selectable_mp - 1))
-        {
-            mp_char_cur_select_player[i]++;
-        }
-    }
-    else if (joyGetButtonsPressedThisFrame(pad, A_BUTTON | Z_TRIG | START_BUTTON))
-    {
-        player_char[i] = portMpCharAt(mp_char_cur_select_player[i]);
-        size_mp_select_image_player[i] = 1;
-        player_has_selected_char[i] = 1;
-        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-    }
-    else if (joyGetStickXInRange(pad, -2, 1) > 0)
-    {
-        if (step30 && mp_char_select_scroll_offset[i] == 0 && MPCHARSEL_SLIDE_IDLE(i)
-            && mp_char_cur_select_player[i] < (num_chars_selectable_mp - 1))
-        {
-            mp_char_cur_select_player[i]++;
-        }
-    }
-    else if (step30 && (joyGetStickXInRange(pad, -2, 1) < -1) && (mp_char_select_scroll_offset[i] == 0) && MPCHARSEL_SLIDE_IDLE(i))
-    {
-        if (mp_char_cur_select_player[i] > 0)
-        {
-            mp_char_cur_select_player[i]--;
-        }
-    }
-
-    /* the slide toward the current pick, 0xC a step */
-    at = (mp_char_prev_select_player[i] * 0x54) + mp_char_select_scroll_offset[i];
-    if (!step30)
-    {
-        /* between 30 Hz steps: the slide holds where it is */
-    }
-    else if (mp_char_cur_select_player[i] * 0x54 < at)
-    {
-        mp_char_select_scroll_offset[i] -= 0xC;
-        if (mp_char_select_scroll_offset[i] < 0)
-        {
-            mp_char_select_scroll_offset[i] += 0x54;
-            mp_char_prev_select_player[i]--;
-        }
-    }
-    else if (at < mp_char_cur_select_player[i] * 0x54)
-    {
-        mp_char_select_scroll_offset[i] += 0xC;
-        if (mp_char_select_scroll_offset[i] >= 0x54)
-        {
-            mp_char_select_scroll_offset[i] -= 0x54;
-            mp_char_prev_select_player[i]++;
-        }
-    }
-}
-
-/* The characters a profile name may hold - the grid's (port_ppo_keys), as
- * the name is also the profile's file name. */
-static s32 portPpoNameChar(char c)
-{
-    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
-        || c == ' ' || c == '-' || c == '!' || c == '.';
-}
-
-static s32 portPpoNameUsable(const char *s);
-
-/* The name keyboard's answer (portPpoKeysOpen): OK saves the profile under
- * it; a name refused says why in the keyboard's title and stays up with it;
- * BACK returns to the profile menu. */
-static void portPpoKeysTick(s32 i)
-{
-    char name[PORT_OSK_TEXT_MAX];
-    char why[24];
-    s32 seat;
-
-    switch (portOskTick())
-    {
-        case PORT_OSK_RUNNING:
-            if (!portOskIsOpen())
-            {
-                portPpoListOpen(i);   /* closed under us */
-            }
-            return;
-        case PORT_OSK_CANCELLED:
-            portPpoListOpen(i);
-            return;
-        default:
-            break;
-    }
-    snprintf(name, sizeof(name), "%s", portOskText());
-    if (portPpoNameUsable(name) && portProfileSave(i, name))
-    {
-        port_ppo[i].view = PORT_PPO_VIEW_ROWS;
-        return;
-    }
-    seat = portProfileSeatOf(name);
-    if (!portPpoNameUsable(name))
-    {
-        snprintf(why, sizeof(why), "TYPE A NAME");
-    }
-    else if (seat >= 0 && seat != i)
-    {
-        snprintf(why, sizeof(why), "IN USE BY P%d", (int) seat + 1);
-    }
-    else
-    {
-        snprintf(why, sizeof(why), "COULD NOT SAVE");
-    }
-    portPpoKeysOpen(i, why, name);   /* the reason in place of the title */
-}
-
-static s32 portPpoNameUsable(const char *s)
-{
-    for (; *s != '\0'; s++)
-    {
-        if (*s != ' ' && *s != '.')
-        {
-            return TRUE;
-        }
-    }
-    return FALSE;
-}
-
-static void portPpoPanelTick(s32 i)
-{
-    struct PortPpoPanel *p = &port_ppo[i];
-    const s32 pad = portPpoPad(i);
-    s32 accept = (pad >= 0) ? joyGetButtonsPressedThisFrame(pad, A_BUTTON | Z_TRIG) : 0;
-    const s32 back = (pad >= 0) ? joyGetButtonsPressedThisFrame(pad, B_BUTTON) : 0;
-    const s32 start = (pad >= 0) ? joyGetButtonsPressedThisFrame(pad, START_BUTTON) : 0;
-    s32 nav;
-
-    if (pad < 0)
-    {
-        return;   /* another machine's player: they set it up there */
-    }
-    if (!p->armed)
-    {
-        if (joyGetButtons(pad, A_BUTTON | Z_TRIG | B_BUTTON | START_BUTTON) == 0)
-        {
-            p->armed = TRUE;
-        }
-        return;
-    }
-    if (p->done)
-    {
-        if (back)
-        {
-            p->done = FALSE;
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        }
-        return;
-    }
-    if (p->view == PORT_PPO_VIEW_CHAR)
-    {   /* Rare's carousel reads the pad itself */
-        portPpoCharTick(i);
-        return;
-    }
-    if (p->view == PORT_PPO_VIEW_KEYS)
-    {   /* the keyboard (port_osk.c) reads the pad itself */
-        portPpoKeysTick(i);
-        return;
-    }
-    if (!portPpoMouseSteer(i))
-    {
-        accept = 0;   /* a click on no row */
-    }
-    nav = portPpoNav(i);
-    if (nav != 0 && pad == 0)
-    {
-        port_ppo_mouse.active = FALSE;   /* the pad or the keys now: the pointer goes */
-    }
-
-    if (p->view == PORT_PPO_VIEW_ROWS)
-    {
-        if (nav == 3) p->row = (p->row + 1) % PORT_PPO_ROW_COUNT;
-        if (nav == 4) p->row = (p->row + PORT_PPO_ROW_COUNT - 1) % PORT_PPO_ROW_COUNT;
-        if (nav == 1 || nav == 2)
-        {
-            portPpoRowStep(i, p->row, (nav == 1) ? 1 : -1);
-        }
-        if (start)
-        {   /* START = "I am done", from any row */
-            p->done = TRUE;
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        }
-        else if (accept)
-        {
-            if (p->row == PORT_PPO_ROW_PROFILE)
-            {
-                portPpoListOpen(i);
-            }
-            else if (p->row == PORT_PPO_ROW_CHAR)
-            {
-                portPpoCharOpen(i);
-            }
-            else if (p->row == PORT_PPO_ROW_DONE)
-            {
-                p->done = TRUE;
-            }
-            else
-            {
-                portPpoRowStep(i, p->row, 1);
-            }
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        }
-        return;
-    }
-
-    if (p->view == PORT_PPO_VIEW_LIST)
-    {
-        const s32 m = portProfileCount();
-        s32 n;
-
-        if (m != p->listN && (p->listMode == PORT_PPO_LIST_TOP || p->listMode == PORT_PPO_LIST_DELSURE))
-        {
-            p->listN = m;   /* fixed entries; "Delete NAME?" holds the name by value */
-        }
-        if (m != p->listN)
-        {   /* another panel saved a profile and the list re-sorted under
-             * this one. The pick follows what it NAMED: the same profile by
-             * name, or No Profile by its place after the list. */
-            if (p->listPick >= p->listN)
-            {
-                p->listPick += m - p->listN;
-            }
-            else
-            {
-                s32 k;
-
-                for (k = 0; k < m && strcmp(portProfileName(k), p->listName) != 0; k++)
-                {
-                }
-                p->listPick = (k < m) ? k : 0;
-            }
-            p->listN = m;
-        }
-        n = portPpoListCount(i);
-        if (n <= 0)
-        {   /* Load / Delete Which? with nothing left (another panel deleted the last) */
-            portPpoListMode(i, PORT_PPO_LIST_TOP, 0);
-            n = portPpoListCount(i);
-        }
-        if (p->listPick >= n) p->listPick = n - 1;
-        if (p->listPick < 0) p->listPick = 0;
-        if (nav == 3) p->listPick = (p->listPick + 1) % n;
-        if (nav == 4) p->listPick = (p->listPick + n - 1) % n;
-        if (portPpoListKind(i, p->listPick) == PORT_PPO_PICK_LOAD)
-        {
-            snprintf(p->listName, sizeof(p->listName), "%s", portProfileName(p->listPick));
-        }
-        if (p->listPick < p->listTop) p->listTop = p->listPick;
-        if (p->listPick >= p->listTop + PORT_PPO_LIST_LINES) p->listTop = p->listPick - PORT_PPO_LIST_LINES + 1;
-        if (back)
-        {   /* one level back: Delete NAME? -> Delete Which? -> the menu -> the rows */
-            if (p->listMode == PORT_PPO_LIST_DELSURE)
-            {
-                portPpoListMode(i, PORT_PPO_LIST_DELWHICH, 0);
-            }
-            else if (p->listMode == PORT_PPO_LIST_DELWHICH)
-            {
-                portPpoListMode(i, PORT_PPO_LIST_TOP, 2);
-            }
-            else if (p->listMode == PORT_PPO_LIST_LOAD)
-            {
-                portPpoListMode(i, PORT_PPO_LIST_TOP, 1);
-            }
-            else
-            {
-                p->view = PORT_PPO_VIEW_ROWS;
-            }
-        }
-        else if (accept && portPpoListGrey(i, p->listPick))
-        {
-            /* greyed: another seat's profile, or an entry with nothing behind it */
-        }
-        else if (accept && p->listMode == PORT_PPO_LIST_DELWHICH)
-        {   /* this one: ask first, No highlighted */
-            snprintf(p->delName, sizeof(p->delName), "%s", portProfileName(p->listPick));
-            portPpoListMode(i, PORT_PPO_LIST_DELSURE, 0);
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        }
-        else if (accept)
-        {
-            switch (portPpoListKind(i, p->listPick))
-            {
-                case PORT_PPO_PICK_NEW:
-                    portPpoKeysOpen(i, NULL, NULL);
-                    break;
-                case PORT_PPO_PICK_OPENLOAD:
-                    portPpoListMode(i, PORT_PPO_LIST_LOAD, 0);
-                    break;
-                case PORT_PPO_PICK_DELETE:
-                    portPpoListMode(i, PORT_PPO_LIST_DELWHICH, 0);
-                    break;
-                case PORT_PPO_PICK_STATS:
-                    p->view = PORT_PPO_VIEW_STATS;
-                    p->statsPage = 0;
-                    p->statsScroll = 0;
-                    portMpStatsLoad(portProfileActive(i), p->stats);
-                    break;
-                case PORT_PPO_PICK_LOAD:
-                    portProfileLoad(i, p->listPick);
-                    p->view = PORT_PPO_VIEW_ROWS;
-                    break;
-                case PORT_PPO_PICK_DEL_NO:
-                    portPpoListMode(i, PORT_PPO_LIST_DELWHICH, 0);
-                    break;
-                case PORT_PPO_PICK_DEL_YES:
-                    portProfileDelete(i, p->delName);
-                    portProfileRescan();
-                    portPpoListMode(i, PORT_PPO_LIST_TOP, 2);   /* back on the menu, on Delete */
-                    break;
-                default:   /* No Profile */
-                    portProfileClear(i);
-                    p->view = PORT_PPO_VIEW_ROWS;
-                    break;
-            }
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        }
-        return;
-    }
-
-    if (p->view == PORT_PPO_VIEW_STATS)
-    {   /* left / right turn the page; A, B or START go back to the profile menu, on Stats */
-        if (nav == 1) { p->statsPage = (p->statsPage + 1) % PORT_PPO_STATS_PAGES; p->statsScroll = 0; }
-        if (nav == 2) { p->statsPage = (p->statsPage + PORT_PPO_STATS_PAGES - 1) % PORT_PPO_STATS_PAGES; p->statsScroll = 0; }
-        if (p->statsPage == 2)
-        {   /* up / down scroll the Awards page's nineteen lines */
-            const s32 maxscroll = 2 + PORT_MPSTAT_AWARDS - PORT_PPO_STATS_LINES;
-
-            if (nav == 3 && p->statsScroll < maxscroll) p->statsScroll++;
-            if (nav == 4 && p->statsScroll > 0) p->statsScroll--;
-        }
-        if (back || accept || start)
-        {
-            p->view = PORT_PPO_VIEW_LIST;
-            portPpoListMode(i, PORT_PPO_LIST_TOP, 3);
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        }
-        return;
-    }
-
-}
-
-static void portPpoInterface(void)
-{
-    const s32 n = get_selected_num_players();
-    s32 ndone = 0;
-    s32 i;
-
-    disable_all_switches(walletinst[0]);
-    set_item_visibility_in_objinstance(walletinst[0], SW_TABS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_BLANK, 1);
-    frontUpdateControlStickPosition();
-
-    if (port_ppo_phase == PORT_PPO_SEATING)
-    {   /* an armed seat OWNS the tick: every pad is blanked while it listens */
-        if (portInputAssignTick())
-        {
-            portInputAssignTake();   /* a pad, a skip or a timeout: all move on */
-            port_ppo_exclude |= (1 << port_ppo_seat);   /* whatever they hold now is theirs */
-            sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-            portPpoSeatNext(n);
-        }
-        return;
-    }
-
-    portPpoMouseSample();
-    if (portPpoSolo())
-    {   /* online: this machine's player is the whole screen; done = back */
-        const s32 me = portMpLobbyLocalPlayer();
-
-        portPpoPanelTick(me);
-        if (port_ppo[me].done)
-        {
-            frontChangeMenu(MENU_MP_OPTIONS, 0);
-        }
-        return;
-    }
-    for (i = 0; i < n; i++)
-    {
-        portPpoPanelTick(i);
-        if (port_ppo[i].done)
-        {
-            ndone++;
-        }
-    }
-    if (portMpWaitScreenExitPressed(n))
-    {
-        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        frontChangeMenu(MENU_MP_OPTIONS, 0);
-    }
-    else if (ndone == n)
-    {
-        frontChangeMenu(MENU_MP_OPTIONS, 0);
-    }
-}
-
-/* text centred on cx; the frontend font */
-static Gfx *portPpoPrintCentred(Gfx *DL, s32 cx, s32 y, const char *text, s32 alpha)
-{
-    s32 th, tw;
-    s32 x;
-
-    textMeasure(&th, &tw, (u8 *) text, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-    x = cx - (tw >> 1);
-    DL = microcode_constructor(DL);
-    return frontPrintText(DL, &x, &y, (s8 *) text, ptrFontZurichBoldChars, ptrFontZurichBold, alpha, viGetX(), viGetY(), 0, 0);
-}
-
-static Gfx *portPpoDrawRows(Gfx *DL, s32 i, s32 px, s32 py, s32 pw)
-{
-    const struct PortPpoPanel *p = &port_ppo[i];
-    s32 row;
-
-    for (row = 0; row < PORT_PPO_ROW_COUNT; row++)
-    {
-        const s32 y0 = py + PORT_PPO_MAIN_Y0 + row * PORT_PPO_MAIN_PITCH;
-        const s32 grey = p->done || portPpoRowDisabled(i, row);
-        const char *label = (row == PORT_PPO_ROW_DONE && p->done) ? "Ready\n" : portPpoRowLabel(row);
-        const char *value = portPpoRowValue(i, row);
-        s32 th, lw, vw;
-        s32 x, y;
-
-        if (row == p->row && !p->done)
-        {
-            DL = microcode_constructor_related_to_menus(DL, px + 7, y0 - 1, px + pw - 7, y0 + PORT_PPO_MAIN_PITCH - 1, 0x32);
-        }
-        textMeasure(&th, &lw, (u8 *) label, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        x = px + PORT_PPO_PAD_X;
-        y = y0;
-        DL = microcode_constructor(DL);
-        DL = frontPrintText(DL, &x, &y, (s8 *) label, ptrFontZurichBoldChars, ptrFontZurichBold, grey ? 0x70 : 0xFF, viGetX(), viGetY(), 0, 0);
-        if (value[0] != '\0')
-        {   /* RIGHT-ALIGNED, and never over its label: a long bind config
-             * name starts just past the label and runs off the panel's edge
-             * (the panel's scissor cuts it) rather than being drawn on top */
-            textMeasure(&th, &vw, (u8 *) value, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-            x = px + pw - PORT_PPO_PAD_X - vw;
-            if (x < px + PORT_PPO_PAD_X + lw + 8)
-            {
-                x = px + PORT_PPO_PAD_X + lw + 8;
-            }
-            y = y0;
-            DL = microcode_constructor(DL);
-            DL = frontPrintText(DL, &x, &y, (s8 *) value, ptrFontZurichBoldChars, ptrFontZurichBold, grey ? 0x70 : 0xFF, viGetX(), viGetY(), 0, 0);
-        }
-    }
-    return DL;
-}
-
-static Gfx *portPpoDrawList(Gfx *DL, s32 i, s32 px, s32 py, s32 pw)
-{
-    const struct PortPpoPanel *p = &port_ppo[i];
-    const s32 n = portPpoListCount(i);
-    s32 line;
-
-    for (line = 0; line < PORT_PPO_LIST_LINES && p->listTop + line < n; line++)
-    {
-        const s32 idx = p->listTop + line;
-        const s32 y0 = py + PORT_PPO_ROW_Y0 + line * PORT_PPO_ROW_PITCH;
-        s32 x = px + PORT_PPO_PAD_X;
-        s32 y = y0;
-
-        if (idx == p->listPick)
-        {
-            DL = microcode_constructor_related_to_menus(DL, px + 7, y0 - 1, px + pw - 7, y0 + PORT_PPO_ROW_PITCH - 1, 0x32);
-        }
-        DL = microcode_constructor(DL);
-        DL = frontPrintText(DL, &x, &y, (s8 *) portPpoListText(i, idx), ptrFontZurichBoldChars, ptrFontZurichBold,
-                            portPpoListGrey(i, idx) ? 0x70 : 0xFF, viGetX(), viGetY(), 0, 0);
-    }
-    return DL;
-}
-
-/* "1h 05m" / "4m 09s" */
-static void portPpoStatsTime(char *out, size_t n, s32 secs)
-{
-    if (secs >= 3600)
-    {
-        snprintf(out, n, "%dh %02dm\n", (int) (secs / 3600), (int) ((secs / 60) % 60));
-    }
-    else
-    {
-        snprintf(out, n, "%dm %02ds\n", (int) (secs / 60), (int) (secs % 60));
-    }
-}
-
-/* n * 100 / d as "42%", "-" when there is nothing to divide by */
-static void portPpoStatsPct(char *out, size_t n, s32 num, s32 den)
-{
-    if (den <= 0)
-    {
-        snprintf(out, n, "-\n");
-        return;
-    }
-    num = (num > den) ? den : num;   /* shotgun pellets: hits can outnumber trigger pulls */
-    snprintf(out, n, "%d%%\n", (int) ((num * 100 + den / 2) / den));
-}
-
-/* THE STATS PAGE: eight label / value lines in the rows' places, two pages */
-static Gfx *portPpoDrawStats(Gfx *DL, s32 i, s32 px, s32 py, s32 pw)
-{
-    const struct PortPpoPanel *p = &port_ppo[i];
-    const s32 *v = p->stats;
-    const s32 hits = v[PORT_MPSTAT_HEAD] + v[PORT_MPSTAT_BODY] + v[PORT_MPSTAT_LIMB] + v[PORT_MPSTAT_OTHER];
-    const s32 finished = v[PORT_MPSTAT_MATCHES] - v[PORT_MPSTAT_ABANDONED];
-    char val[8][24];
-    const char *label[8];
-    s32 line;
-
-    if (p->statsPage == 0)
-    {
-        label[0] = "Matches\n";     snprintf(val[0], sizeof(val[0]), "%d\n", (int) v[PORT_MPSTAT_MATCHES]);
-        label[1] = "Wins\n";        snprintf(val[1], sizeof(val[1]), "%d\n", (int) v[PORT_MPSTAT_WINS]);
-        label[2] = "Win Rate\n";    portPpoStatsPct(val[2], sizeof(val[2]), v[PORT_MPSTAT_WINS], finished);
-        label[3] = "Abandoned\n";   snprintf(val[3], sizeof(val[3]), "%d\n", (int) v[PORT_MPSTAT_ABANDONED]);
-        label[4] = "Kills\n";       snprintf(val[4], sizeof(val[4]), "%d\n", (int) v[PORT_MPSTAT_KILLS]);
-        label[5] = "Deaths\n";      snprintf(val[5], sizeof(val[5]), "%d\n", (int) v[PORT_MPSTAT_DEATHS]);
-        label[6] = "K/D\n";
-        if (v[PORT_MPSTAT_DEATHS] > 0)
-        {
-            snprintf(val[6], sizeof(val[6]), "%.2f\n", (double) v[PORT_MPSTAT_KILLS] / (double) v[PORT_MPSTAT_DEATHS]);
-        }
-        else
-        {
-            snprintf(val[6], sizeof(val[6]), (v[PORT_MPSTAT_KILLS] > 0) ? "%d.00\n" : "-\n", (int) v[PORT_MPSTAT_KILLS]);
-        }
-        label[7] = "Time Played\n"; portPpoStatsTime(val[7], sizeof(val[7]), v[PORT_MPSTAT_SECONDS]);
-    }
-    else if (p->statsPage == 2)
-    {   /* AWARDS: damage dealt / taken, then every award, nineteen lines through an
-         * eight-line window (up / down scroll). The names are Rare's endscreen
-         * strings (LmpmenuE), in its AWARD_* bit order. */
-        static const char *const awardName[PORT_MPSTAT_AWARDS] = {
-            "Lemming Award\n", "Where's the Ammo?\n", "Where's the Armor?\n", "AC -10 Award\n",
-            "Marksmanship Award\n", "Most Professional\n", "Most Deadly\n", "Mostly Harmless\n",
-            "Most Cowardly\n", "Most Frantic\n", "Most Honorable\n", "Most Dishonorable\n",
-            "Shortest Innings\n", "Longest Innings\n", "Double Kill\n", "Triple Kill\n", "Quad Kill (Doh!)\n",
-        };
-
-        for (line = 0; line < 8; line++)
-        {
-            const s32 e = p->statsScroll + line;
-
-            if (e == 0)
-            {
-                label[line] = "Damage Dealt\n";
-                snprintf(val[line], sizeof(val[line]), "%d\n", (int) v[PORT_MPSTAT_DMG_DEALT]);
-            }
-            else if (e == 1)
-            {
-                label[line] = "Damage Taken\n";
-                snprintf(val[line], sizeof(val[line]), "%d\n", (int) v[PORT_MPSTAT_DMG_TAKEN]);
-            }
-            else if (e - 2 < PORT_MPSTAT_AWARDS)
-            {
-                label[line] = awardName[e - 2];
-                snprintf(val[line], sizeof(val[line]), "%d\n", (int) v[PORT_MPSTAT_AWARD0 + e - 2]);
-            }
-            else
-            {
-                label[line] = "\n";
-                val[line][0] = '\n';
-                val[line][1] = '\0';
-            }
-        }
-        if (p->statsScroll > 0 || p->statsScroll + 8 < 2 + PORT_MPSTAT_AWARDS)
-        {   /* more above / below: the drop-down's three narrowing bars, at the panel's right */
-            const s32 ax = px + pw - 7;   /* right of the values (they end PORT_PPO_PAD_X in) */
-            const s32 y0 = py + PORT_PPO_ROW_Y0;
-            const s32 y1 = py + PORT_PPO_ROW_Y0 + 7 * PORT_PPO_ROW_PITCH + 10;
-            s32 k;
-
-            for (k = 0; k < 3; k++)
-            {
-                if (p->statsScroll > 0)
-                {
-                    DL = microcode_constructor_related_to_menus(DL, ax + k, y0 - 4 + k, ax + 6 - k, y0 - 3 + k, 0x000000FF);
-                }
-                if (p->statsScroll + 8 < 2 + PORT_MPSTAT_AWARDS)
-                {
-                    DL = microcode_constructor_related_to_menus(DL, ax + k, y1 + 2 - k, ax + 6 - k, y1 + 3 - k, 0x000000FF);
-                }
-            }
-            DL = microcode_constructor(DL);
-        }
-    }
-    else
-    {
-        label[0] = "Suicides\n";     snprintf(val[0], sizeof(val[0]), "%d\n", (int) v[PORT_MPSTAT_SUICIDES]);
-        label[1] = "Shots\n";        snprintf(val[1], sizeof(val[1]), "%d\n", (int) v[PORT_MPSTAT_SHOTS]);
-        label[2] = "Accuracy\n";     portPpoStatsPct(val[2], sizeof(val[2]), hits, v[PORT_MPSTAT_SHOTS]);
-        label[3] = "Head Hits\n";    portPpoStatsPct(val[3], sizeof(val[3]), v[PORT_MPSTAT_HEAD], hits);
-        label[4] = "Body Hits\n";    portPpoStatsPct(val[4], sizeof(val[4]), v[PORT_MPSTAT_BODY], hits);
-        label[5] = "Limb Hits\n";    portPpoStatsPct(val[5], sizeof(val[5]), v[PORT_MPSTAT_LIMB], hits);
-        label[6] = "Best Streak\n";  snprintf(val[6], sizeof(val[6]), "%d\n", (int) v[PORT_MPSTAT_STREAK]);
-        label[7] = "Longest Life\n"; portPpoStatsTime(val[7], sizeof(val[7]), v[PORT_MPSTAT_LONGESTLIFE]);
-    }
-    for (line = 0; line < 8; line++)
-    {
-        const s32 y0 = py + PORT_PPO_ROW_Y0 + line * PORT_PPO_ROW_PITCH;
-        s32 th, vw;
-        s32 x = px + PORT_PPO_PAD_X;
-        s32 y = y0;
-
-        DL = microcode_constructor(DL);
-        DL = frontPrintText(DL, &x, &y, (s8 *) label[line], ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-        textMeasure(&th, &vw, (u8 *) val[line], ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        x = px + pw - PORT_PPO_PAD_X - vw;
-        y = y0;
-        DL = microcode_constructor(DL);
-        DL = frontPrintText(DL, &x, &y, (s8 *) val[line], ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-    }
-    return DL;
-}
-
-/* constructor_menu0F_mpcharsel's body for one player, in that player's panel
- * (the rectangles are the same ones). */
-static Gfx *portPpoDrawChar(Gfx *DL, s32 i, s32 px, s32 py, s32 pw)
-{
-    const s32 cx = px + (pw >> 1);
-    const s32 prev = mp_char_prev_select_player[i];
-    const s32 slide = cx - mp_char_select_scroll_offset[i];
-    const s32 size = size_mp_select_image_player[i];
-    s32 k;
-
-    if (player_has_selected_char[i] == 0 && size == 0)
-    {
-        DL = portPpoPrintCentred(DL, cx, py + 5, (const char *) langGet(getStringID(LTITLE, TITLE_STR_85_SELECTCHARACTER)), 0xFF);
-    }
-    DL = portPpoPrintCentred(DL, cx, py + 0x46 + 0x32, portMpCharName(portMpCharAt(mp_char_cur_select_player[i])), 0xFF);
-    DL = frontRenderCharacterPortrait(DL, px + 0xD, (px + pw) - 0xE, slide, py + 0x46, portMpCharAt(prev), size);
-    if ((player_has_selected_char[i] == 0 && size == 0) || prev != mp_char_cur_select_player[i])
-    {   /* the neighbours, three each side */
-        for (k = -3; k <= 3; k++)
-        {
-            if (k != 0 && prev + k >= 0 && prev + k < num_chars_selectable_mp)
-            {
-                DL = frontRenderCharacterPortrait(DL, px + 0xD, (px + pw) - 0xE, slide + k * 0x54, py + 0x46, portMpCharAt(prev + k), size);
-            }
-        }
-    }
-    return DL;
-}
-
-static Gfx *portPpoDraw(Gfx *DL)
-{
-    const s32 n = get_selected_num_players();
-    s32 i;
-
-    DL = viSetFillColor(DL, 0, 0, 0);
-    DL = viFillScreen(DL);
-    DL = frontSetupMenuBackground(DL);
-    DL = microcode_constructor(DL);
-    /* Rare's dividers, as the control style screen drew them (none for one panel) */
-    if (!portPpoSolo())
-    {
-        DL = microcode_constructor_related_to_menus(DL, 0x26, 0xA9, 0x184, 0xAB, 0x90);
-    }
-    if (n >= 3 && !portPpoSolo())
-    {
-        DL = microcode_constructor_related_to_menus(DL, 0xD4, 0x1E, 0xD6, 0x136, 0x80);
-    }
-
-    for (i = 0; i < n; i++)
-    {
-        const struct PortPpoPanel *p = &port_ppo[i];
-        char head[48];
-        s32 px, py, pw;
-        s32 cx;
-
-        if (portPpoSolo() && i != portMpLobbyLocalPlayer())
-        {
-            continue;   /* online: only this machine's player */
-        }
-
-        portPpoPanelRect(i, n, &px, &py, &pw);
-        cx = px + (pw >> 1);
-        gDPSetScissor(DL++, G_SC_NON_INTERLACE, px + 6, py + 5, px + pw - 6, py + PORT_PPO_PANEL_H - 5);
-
-        if (port_ppo_phase == PORT_PPO_SEATING)
-        {
-            const s32 dev = portInputSlotDevice(i);
-
-            snprintf(head, sizeof(head), "Player %d\n", (int) i + 1);
-            DL = portPpoPrintCentred(DL, cx, py + PORT_PPO_HEAD_Y, head, 0xFF);
-            if (i == port_ppo_seat)
-            {
-                DL = portPpoPrintCentred(DL, cx, py + 46, "Press a Button\n", 0xFF);
-                DL = portPpoPrintCentred(DL, cx, py + 62, "on Your Controller\n", 0xFF);
-                DL = portPpoPrintCentred(DL, cx, py + 92, "Player 1 Skips\n", 0x70);
-            }
-            else if (i == PLAYER_1)
-            {
-                DL = portPpoPrintCentred(DL, cx, py + 54,
-                        (port_ppo_p1pad && dev > 0) ? portInputDeviceLabel(dev) : "Keyboard and Mouse\n", 0x70);
-            }
-            else if (i < port_ppo_seat)
-            {
-                DL = portPpoPrintCentred(DL, cx, py + 54, (dev > 0) ? portInputDeviceLabel(dev) : "No Input\n", 0x70);   /* "No Input", the folder's word */
-            }
-            else
-            {
-                DL = portPpoPrintCentred(DL, cx, py + 54, "Waiting\n", 0x70);
-            }
-            continue;
-        }
-
-        if (p->view == PORT_PPO_VIEW_CHAR)
-        {   /* the carousel has its own heading */
-            DL = portPpoDrawChar(DL, i, px, py, pw);
-            continue;
-        }
-        if (p->view == PORT_PPO_VIEW_KEYS)
-        {   /* the keyboard itself is over the whole screen (port_osk.c) */
-            snprintf(head, sizeof(head), "Player %d Name\n", (int) i + 1);
-        }
-        else if (p->view == PORT_PPO_VIEW_LIST && p->listMode == PORT_PPO_LIST_LOAD)
-        {
-            snprintf(head, sizeof(head), "Load Profile\n");
-        }
-        else if (p->view == PORT_PPO_VIEW_LIST && p->listMode == PORT_PPO_LIST_DELWHICH)
-        {
-            snprintf(head, sizeof(head), "Delete Which?\n");
-        }
-        else if (p->view == PORT_PPO_VIEW_LIST && p->listMode == PORT_PPO_LIST_DELSURE)
-        {
-            snprintf(head, sizeof(head), "Delete %s?\n", p->delName);
-        }
-        else if (p->view == PORT_PPO_VIEW_LIST)
-        {
-            snprintf(head, sizeof(head), "Player %d Profile\n", (int) i + 1);
-        }
-        else if (p->view == PORT_PPO_VIEW_STATS)
-        {
-            /* no name in 3P / 4P: a quadrant has no room for it */
-            snprintf(head, sizeof(head), "%s%s%s %d/%d\n",
-                     (get_selected_num_players() >= 3) ? "" : portProfileActive(i),
-                     (get_selected_num_players() >= 3) ? "" : " ",
-                     (p->statsPage == 0) ? "Record" : (p->statsPage == 1) ? "Shooting" : "Awards",
-                     (int) p->statsPage + 1, PORT_PPO_STATS_PAGES);
-        }
-        else if (portProfileActive(i)[0] != '\0')
-        {
-            snprintf(head, sizeof(head), "%s\n", portProfileActive(i));
-        }
-        else
-        {
-            snprintf(head, sizeof(head), "Player %d\n", (int) i + 1);
-        }
-        DL = portPpoPrintCentred(DL, cx, py + PORT_PPO_HEAD_Y, head, 0xFF);
-        if (p->view == PORT_PPO_VIEW_KEYS)
-        {
-            /* nothing under the heading: the keyboard is over it */
-        }
-        else if (p->view == PORT_PPO_VIEW_LIST)
-        {
-            DL = portPpoDrawList(DL, i, px, py, pw);
-        }
-        else if (p->view == PORT_PPO_VIEW_STATS)
-        {
-            DL = portPpoDrawStats(DL, i, px, py, pw);
-        }
-        else
-        {
-            DL = portPpoDrawRows(DL, i, px, py, pw);
-        }
-    }
-
-    DL = portPpoDrawMouse(DL);
-    DL = combiner_bayer_lod_perspective(DL);
-    return DL;
-}
-#endif /* !TARGET_N64 */
 
 //********************************************************************************************************
 //MULTIPLAYER CONTROL OPTIONS
@@ -13013,9 +6794,6 @@ void init_menu11_mpcontrol(void)
     }
 
     load_walletbond();
-#ifndef TARGET_N64
-    portPpoInit();   /* PORT: this menu is PLAYER OPTIONS - see the block above */
-#endif
 }
 
 void update_menu11_mpcontrols(void) {
@@ -13042,14 +6820,6 @@ void interface_menu11_mpcontrols(void)
     viSetZRange(100.0f, 10000.0f);
     viSetUseZBuf(0);
 
-#ifndef TARGET_N64
-    /* PORT: this menu is PLAYER OPTIONS and Rare's control
-     * style picker below is not reached. A player's style is their Style row
-     * now - [input] padN_style, which already outranked this screen's
-     * controlstyle_player[] (options.c cur_player_get_control_type). */
-    portPpoInterface();
-    return;
-#endif
 
 #if defined(BUGFIX_R1)
     #define MAYBE_OR_JOYCOUNT_NOT_4 || joyGetControllerCount() != 4
@@ -13189,6 +6959,23 @@ void interface_menu11_mpcontrols(void)
 #endif
     if (var_fp == sp44)
     {
+#ifndef TARGET_N64
+        {   /* a pad with its own style ([input] padN_style, input_pc.c) outranks
+             * controlstyle_player (cur_player_get_control_type): the style
+             * picked here becomes that pad's own, so this screen is obeyed */
+            extern s32 portInputStyleGet(s32 slot);
+            extern s32 portInputSlotDevice(s32 slot);
+            extern void portInputDeviceStyleSet(s32 dev, s32 style);
+
+            for (i = 0; i < sp44; i++)
+            {
+                if (portInputStyleGet(i) >= 0 && portInputSlotDevice(i) >= 0)
+                {
+                    portInputDeviceStyleSet(portInputSlotDevice(i), controlstyle_player[i]);
+                }
+            }
+        }
+#endif
         frontChangeMenu(MENU_MP_OPTIONS, 0);
     }
 
@@ -13224,9 +7011,6 @@ Gfx * constructor_menu11_mpcontrol(Gfx *DL)
 
     spCC = get_selected_num_players();
 
-#ifndef TARGET_N64
-    return portPpoDraw(DL);   /* PORT: PLAYER OPTIONS - see interface_menu11_mpcontrols */
-#endif
 
     DL = viSetFillColor(DL, 0, 0, 0);
     DL = viFillScreen(DL);
@@ -13743,12 +7527,6 @@ MPSCENARIOS get_scenario(void)
 //********************************************************************************************************
 void init_menu13_mpscenariosel(void)
 {
-#ifndef TARGET_N64
-  if (port_mp_pick == PORT_MP_PICK_SCENARIO)
-  {
-      port_mp_pick_hover = -1;   /* nothing lit on Scenario's Custom row yet */
-  }
-#endif
   tab_start_selected = FALSE;
   tab_next_selected = FALSE;
   tab_prev_selected = FALSE;
@@ -13759,12 +7537,6 @@ void init_menu13_mpscenariosel(void)
 }
 
 void update_menu13_mpscenario(void) {
-#ifndef TARGET_N64
-    /* a Game Length / Weapons pick ends here, as menu 13 is left, not in
-     * portMpPickLeave: that tick's constructor still draws the pick list,
-     * where the reset there flashed Rare's Scenario list for a frame */
-    port_mp_pick = PORT_MP_PICK_SCENARIO;
-#endif
     return;
 }
 
@@ -13776,119 +7548,10 @@ void update_menu13_mpscenario(void) {
 
 extern s32 portMpWeaponSetCount(void);          /* mp_weapon.c */
 extern u16 portMpWeaponSetTextID(s32 set);
+#endif
 
-#define PORT_MP_PICK_Y0      0x83   /* Scenario's first row */
-#define PORT_MP_PICK_PITCH   0x16   /* ...and its pitch */
-#define PORT_MP_PICK_PERCOL  7      /* rows a column holds at that pitch */
-#define PORT_MP_PICK_COLW    0xA8   /* the second column, for Weapons' fourteen */
 
-static s32 portMpPickCount(void)
-{
-    if (port_mp_pick == PORT_MP_PICK_LENGTH)
-    {
-        return (scenario != SCENARIO_TLD) ? 7 : 4;   /* select_game_length's own wrap */
-    }
-    return portMpWeaponSetCount();
-}
-
-static s32 portMpLengthPreset(void);
-
-static s32 portMpPickCurrent(void)
-{
-    return (port_mp_pick == PORT_MP_PICK_LENGTH) ? portMpLengthPreset() : getMPWeaponSet();
-}
-
-static u8 *portMpPickText(s32 i)
-{
-    return (u8 *) langGet((port_mp_pick == PORT_MP_PICK_LENGTH) ? multi_game_lengths[i].text_preset
-                                                                 : portMpWeaponSetTextID(i));
-}
-
-static void portMpPickPos(s32 i, s32 *x, s32 *y)
-{
-    *x = 0x39 + (i / PORT_MP_PICK_PERCOL) * PORT_MP_PICK_COLW;
-    *y = PORT_MP_PICK_Y0 + (i % PORT_MP_PICK_PERCOL) * PORT_MP_PICK_PITCH;
-}
-
-/* THE WEAPONS LIST'S OWN LAYOUT:
- *
- *     Custom            (blank)
- *     Slappers only!    Remote Mines
- *     ...  sets 0-6     ...  sets 7-13
- *
- *     Random            Random Set
- *
- * Nine rows a column, so the pitch closes up to fit the paper. A cell is a set
- * index, PORT_MP_PICK_CUSTOM_CELL for Custom, one of the two random cells, or
- * -1 for nothing. */
-#define PORT_MP_WPN_PITCH        0x12
-#define PORT_MP_WPN_COL1         7       /* sets in the first column, under Custom - Rare's seven */
-#define PORT_MP_PICK_CUSTOM_CELL 100
-#define PORT_MP_PICK_RANDOM_CELL 101     /* set 15, mp_weapon.c */
-#define PORT_MP_PICK_RANDSET_CELL 102    /* set 16 */
-#define PORT_MP_WPN_LASTROW      (PORT_MP_WPN_COL1 + 1)
-
-static s32 portMpWpnAt(s32 col, s32 row, s32 nsets)
-{
-    if (row == PORT_MP_WPN_LASTROW)
-    {
-        return (col == 0) ? PORT_MP_PICK_RANDOM_CELL : PORT_MP_PICK_RANDSET_CELL;
-    }
-    if (col == 0)
-    {
-        return (row == 0) ? PORT_MP_PICK_CUSTOM_CELL : (row <= PORT_MP_WPN_COL1) ? row - 1 : -1;
-    }
-    return (row >= 1 && PORT_MP_WPN_COL1 + row - 1 < nsets) ? PORT_MP_WPN_COL1 + row - 1 : -1;
-}
-
-static void portMpWpnPos(s32 cell, s32 *x, s32 *y)
-{
-    if (cell == PORT_MP_PICK_RANDOM_CELL || cell == PORT_MP_PICK_RANDSET_CELL)
-    {
-        *x = 0x39 + ((cell == PORT_MP_PICK_RANDSET_CELL) ? PORT_MP_PICK_COLW : 0);
-        *y = PORT_MP_PICK_Y0 + PORT_MP_WPN_LASTROW * PORT_MP_WPN_PITCH;
-        return;
-    }
-    const s32 col = (cell != PORT_MP_PICK_CUSTOM_CELL && cell >= PORT_MP_WPN_COL1) ? 1 : 0;
-    const s32 row = (cell == PORT_MP_PICK_CUSTOM_CELL) ? 0 : col ? cell - PORT_MP_WPN_COL1 + 1 : cell + 1;
-
-    *x = 0x39 + col * PORT_MP_PICK_COLW;
-    *y = PORT_MP_PICK_Y0 + row * PORT_MP_WPN_PITCH;
-}
-
-/** menu0E: open the list for one of the two rows. */
-static void portMpPickOpen(s32 kind)
-{
-    port_mp_pick = kind;
-    port_mp_pick_hover = -1;
-    frontChangeMenu(MENU_MP_SCENARIO_SELECT, 0);
-}
-
-static void portMpPickLeave(void)
-{
-    frontChangeMenu(MENU_MP_OPTIONS, FALSE); /* port_mp_pick resets in update_menu13_mpscenario */
-}
-
-/* CUSTOM WEAPON SETS: the Weapons list's first row, Custom, opens two more
- * pick modes of this same screen:
- *
- *   PORT_MP_PICK_CUSTOM  "Custom Weapons": New Set and Load Set. Load Set lists
- *                        the saved sets (port_wsets.c, WeaponSets/<NAME>.gewset,
- *                        up to 50) in the CRT drop-down and opens the one picked.
- *                        New Set opens an unnamed draft of the set in force:
- *                        build first, name at the end, to avoid piles of
- *                        badly named sets.
- *   PORT_MP_PICK_EDIT    the set's eight slots down the left (1 = weakest), with
- *                        Use This Set, Save As and Delete Set on the right. Save
- *                        As names the set on the sheet's keyboard (portOsk*) and
- *                        writes it. A draft writes nothing until then (leaving
- *                        drops it); a saved set saves every change at once. A
- *                        slot opens its weapon list (portWsetList*); D-pad
- *                        left / right steps it without the list. Delete asks
- *                        for a second press.
- *
- * A slot holds a weapon only; mp_weapon.c fills the rest from Rare's own sets.
- * B and the Previous tab step back one screen at a time. */
+#ifndef TARGET_N64
 extern s32 portMpWeaponCatalogCount(void);           /* mp_weapon.c */
 extern s32 portMpWeaponCatalogItem(s32 k);
 extern s32 portMpWeaponCatalogIndex(s32 item);
@@ -13905,61 +7568,12 @@ extern s32 portWsetCleanName(const char *in, char *out, s32 n);
 extern s32 portWsetLoad(const char *name, s32 items[8]);
 extern s32 portWsetSave(const char *name, const s32 items[8]);
 extern s32 portWsetDelete(const char *name);
-
-#define PORT_WSET_EDIT_PITCH 0x12   /* eight slots in the height Scenario's seven take */
-#define PORT_WSET_COL2_X     (0x39 + PORT_MP_PICK_COLW)
-
-static char port_wset_name[24];     /* the set the editor has open */
-static s32 port_wset_items[8];
-static s32 port_wset_del_armed;     /* Delete Set was pressed once */
-static s32 port_wset_list_slot = -1; /* the slot whose weapon list is up, -1 = none (portWsetList*) */
-#define PORT_WSET_LIST_LOAD 8          /* port_wset_list_slot: Load Set's list of saved sets, not a slot's */
-#define PORT_MPSET_LIST_LOAD 9         /* ...Load Settings' list of saved settings */
-#define PORT_LIM_LIST_BASE  10         /* ...+ field (time / kills / lives): a limit's values, on Game Limits */
-#define PORT_LIM_VALUE_X  (0x39 + 0x5C)   /* the Game Limits screen's value column */
-#define PORT_MPSET_VALUE_X (0x39 + 0x78)  /* Load / Save Settings' value column (the name) */
 #define PORT_MP_WEAPONSET_CUSTOM_IDX 14   /* mp_weapon.c PORT_MP_WEAPONSET_CUSTOM */
-extern s32 portMpSetCount(void);        /* port_mpsettings.c */
-extern const char *portMpSetName(s32 i);
-extern void portMpSetRescan(void);
-extern s32 portMpSetFull(void);
-extern const char *portMpSetCurrent(void);
-extern void portMpSetSetCurrent(const char *name);
-extern s32 portMpSetRead(const char *name, char *buf, s32 size);
-extern s32 portMpSetWrite(const char *name, const char *text);
-extern s32 portMpSetDelete(const char *name);
-static s32 portMpSetApply(const char *name);
+const char *portMpOvWeaponName(int item);   /* port_mpoverlay.h, below */
+#endif
 
-static const char *portWsetWeaponName(s32 item)
-{
-    switch (item)
-    {
-        case ITEM_UNARMED:       return "Slappers";
-        case ITEM_TT33:          return "DD44 Dostovei";
-        case ITEM_WPPK:          return "PP7";
-        case ITEM_WPPKSIL:       return "PP7 Silenced";
-        case ITEM_RUGER:         return "Cougar Magnum";
-        case ITEM_THROWKNIFE:    return "Throwing Knife";
-        case ITEM_SKORPION:      return "Klobb";
-        case ITEM_MP5K:          return "D5K Deutsche";
-        case ITEM_UZI:           return "ZMG 9mm";
-        case ITEM_FNP90:         return "RC-P90";
-        case ITEM_AUTOSHOT:      return "Auto Shotgun";
-        case ITEM_AK47:          return "KF7 Soviet";
-        case ITEM_M16:           return "AR33 Assault";
-        case ITEM_SNIPERRIFLE:   return "Sniper Rifle";
-        case ITEM_GRENADE:       return "Hand Grenade";
-        case ITEM_GRENADELAUNCH: return "Grenade Launcher";
-        case ITEM_ROCKETLAUNCH:  return "Rocket Launcher";
-        case ITEM_REMOTEMINE:    return "Remote Mine";
-        case ITEM_TIMEDMINE:     return "Timed Mine";
-        case ITEM_PROXIMITYMINE: return "Proximity Mine";
-        case ITEM_LASER:         return "Moonraker Laser";
-        case ITEM_GOLDENGUN:     return "Golden Gun";
-        default:                 return "?";
-    }
-}
 
+#ifndef TARGET_N64
 /* the Weapons row on the MP setup screen, while a custom set is in force */
 static u8 *portWsetRowText(void)
 {
@@ -13969,793 +7583,12 @@ static u8 *portWsetRowText(void)
                                          : (portWsetCurrent()[0] != '\0') ? portWsetCurrent() : "Custom");
     return (u8 *) text;
 }
-
-static void portWsetListOpen(void)
-{
-    portWsetRescan();
-    port_mp_pick = PORT_MP_PICK_CUSTOM;
-    port_mp_pick_hover = -1;
-    tab_start_highlight = FALSE;
-}
-
-static void portWsetEditOpen(const char *name)
-{
-    snprintf(port_wset_name, sizeof(port_wset_name), "%s", name);
-    if (port_wset_name[0] == '\0')
-    {   /* New Set: a draft of the set in force, nothing on disk yet */
-        portMpWeaponSetItems(getMPWeaponSet(), port_wset_items);
-    }
-    else
-    {
-        portWsetLoad(port_wset_name, port_wset_items);
-    }
-    {   /* a hand-edited file's unknown weapon shows (and saves) as what plays: Slappers */
-        s32 k;
-
-        for (k = 0; k < 8; k++)
-        {
-            if (portMpWeaponCatalogIndex(port_wset_items[k]) < 0)
-            {
-                port_wset_items[k] = ITEM_UNARMED;
-            }
-        }
-    }
-    port_wset_del_armed = FALSE;
-    port_wset_list_slot = -1;
-    port_mp_pick = PORT_MP_PICK_EDIT;
-    port_mp_pick_hover = -1;
-}
-
-/* the edit screen's rows: 0-7 the slots (left), 8 Use This Set, 9 Save As, 10 Delete Set (right) */
-static void portWsetEditPos(s32 i, s32 *x, s32 *y)
-{
-    if (i < 8)
-    {
-        *x = 0x39;
-        *y = PORT_MP_PICK_Y0 + i * PORT_WSET_EDIT_PITCH;
-    }
-    else
-    {
-        *x = PORT_WSET_COL2_X;
-        *y = PORT_MP_PICK_Y0 + (i - 8) * PORT_MP_PICK_PITCH;
-    }
-}
-
-static void portWsetPut(s32 slot, s32 item)
-{
-    port_wset_items[slot] = item;
-    if (port_wset_name[0] != '\0')
-    {   /* a saved set saves every change; a draft waits for Save As */
-        portWsetSave(port_wset_name, port_wset_items);
-    }
-    if (portMpWeaponIsCustom() && strcmp(portWsetCurrent(), port_wset_name) == 0)
-    {
-        portMpWeaponCustomApply(port_wset_items);   /* the set in force follows its edits */
-    }
-}
-
-/* D-pad left / right on a slot: the previous / next weapon, no list */
-static void portWsetStep(s32 slot, s32 dir)
-{
-    const s32 n = portMpWeaponCatalogCount();
-    s32 k = portMpWeaponCatalogIndex(port_wset_items[slot]);
-
-    if (n <= 0)
-    {
-        return;
-    }
-    k = (k < 0) ? 0 : (k + ((dir < 0) ? n - 1 : 1)) % n;
-    portWsetPut(slot, portMpWeaponCatalogItem(k));
-}
-
-/* Look-stick quick scroll for the CRT pop-up lists: returns this tick's steps
- * from player 1's look stick (+ = down), one step on the first push, then a
- * rate that grows with deflection (squared) up to ~36 entries a second in 60 Hz
- * fields; the C-up/down that stick also makes is ignored while pushed
- * (portMenuLookActive) to avoid double steps. */
-#define PORT_LOOK_DEAD 24
-s32 portMenuLookActive(void)
-{
-    extern s32 portInputPadLookYP1(void);   /* input_pc.c; weak 0 headless */
-    const s32 y = portInputPadLookYP1();
-
-    return y > PORT_LOOK_DEAD || y < -PORT_LOOK_DEAD;
-}
-
-s32 portMenuLookSteps(void)
-{
-    extern s32 portInputPadLookYP1(void);
-    static f32 acc;
-    static s32 wasdir;
-    const s32 y = portInputPadLookYP1();
-    const s32 dir = (y > PORT_LOOK_DEAD) ? -1 : (y < -PORT_LOOK_DEAD) ? 1 : 0;   /* stick up = up the list */
-    f32 d;
-    s32 steps;
-
-    if (dir == 0)
-    {
-        acc = 0.0f;
-        wasdir = 0;
-        return 0;
-    }
-    if (dir != wasdir)
-    {
-        acc = 1.0f;   /* a flick is one step at once */
-        wasdir = dir;
-    }
-    else
-    {
-        d = (f32) ((y < 0 ? -y : y) - PORT_LOOK_DEAD) / (f32) (85 - PORT_LOOK_DEAD);
-        if (d > 1.0f) d = 1.0f;
-        acc += (0.04f + d * d * 0.56f) * portTickDelta;
-    }
-    steps = (s32) acc;
-    acc -= (f32) steps;
-    return steps * dir;
-}
-
-/* The slot's weapon list: the options sheet's CRT drop-down, drawn and driven
- * the same way (A picks, B closes, wheel scrolls) but with its own state, so
- * the sheet's list code stays untouched; entries are mp_weapon.c's catalog in
- * game order. */
-static s32 port_wset_list_idx;
-static s32 port_wset_list_scroll;
-static s32 port_wset_list_top;
-static s32 port_wset_list_vis;
-static f32 port_wset_list_anim;
-static s32 port_wset_list_closing;
-
-#define PORT_WSET_LIST_X (0x39 + 0x0E)   /* past the slot's number */
-
-/* LOAD SET: the same list, its entries the saved sets, at the
- * Load Set row; picking one opens it in the editor */
-/* a limit's values (PORT_LIM_LIST_BASE + field), defined with the Limits screen */
-static s32 portLimListCount(s32 field);
-static const char *portLimListText(s32 field, s32 idx);
-static s32 portLimListLive(s32 field);
-static s32 portLimListRowY(s32 field);
-static void portLimListPick(s32 field, s32 idx);
-
-static s32 portWsetListCount(void)
-{
-    if (port_wset_list_slot >= PORT_LIM_LIST_BASE)
-    {
-        return portLimListCount(port_wset_list_slot - PORT_LIM_LIST_BASE);
-    }
-    return (port_wset_list_slot == PORT_MPSET_LIST_LOAD) ? portMpSetCount()
-         : (port_wset_list_slot == PORT_WSET_LIST_LOAD) ? portWsetCount() : portMpWeaponCatalogCount();
-}
-
-static const char *portWsetListText(s32 idx)
-{
-    if (port_wset_list_slot >= PORT_LIM_LIST_BASE)
-    {
-        return portLimListText(port_wset_list_slot - PORT_LIM_LIST_BASE, idx);
-    }
-    return (port_wset_list_slot == PORT_MPSET_LIST_LOAD) ? portMpSetName(idx)
-         : (port_wset_list_slot == PORT_WSET_LIST_LOAD) ? portWsetName(idx) : portWsetWeaponName(portMpWeaponCatalogItem(idx));
-}
-
-/* the entry banded as the one in use: the slot's weapon, or the custom set in force */
-static s32 portWsetListLive(void)
-{
-    s32 k;
-
-    if (port_wset_list_slot >= PORT_LIM_LIST_BASE)
-    {
-        return portLimListLive(port_wset_list_slot - PORT_LIM_LIST_BASE);
-    }
-    if (port_wset_list_slot == PORT_MPSET_LIST_LOAD)
-    {
-        for (k = 0; k < portMpSetCount(); k++)
-        {
-            if (strcmp(portMpSetName(k), portMpSetCurrent()) == 0)
-            {
-                return k;
-            }
-        }
-        return -1;
-    }
-    if (port_wset_list_slot != PORT_WSET_LIST_LOAD)
-    {
-        return portMpWeaponCatalogIndex(port_wset_items[port_wset_list_slot]);
-    }
-    for (k = 0; portMpWeaponIsCustom() && k < portWsetCount(); k++)
-    {
-        if (strcmp(portWsetName(k), portWsetCurrent()) == 0)
-        {
-            return k;
-        }
-    }
-    return -1;
-}
-
-static s32 portWsetListX(void)
-{
-    return (port_wset_list_slot >= PORT_LIM_LIST_BASE) ? PORT_LIM_VALUE_X   /* over the value */
-         : (port_wset_list_slot == PORT_MPSET_LIST_LOAD) ? PORT_MPSET_VALUE_X   /* in line with Save / Delete's name */
-         : (port_wset_list_slot >= PORT_WSET_LIST_LOAD) ? 0x39 : PORT_WSET_LIST_X;
-}
-
-static void portWsetListFollow(void)
-{
-    const s32 count = portWsetListCount();
-    const s32 margin = 2;   /* PORT_SHEET_LIST_MARGIN */
-
-    if (port_wset_list_idx - margin < port_wset_list_scroll)
-    {
-        port_wset_list_scroll = port_wset_list_idx - margin;
-    }
-    else if (port_wset_list_idx + margin >= port_wset_list_scroll + port_wset_list_vis)
-    {
-        port_wset_list_scroll = port_wset_list_idx + margin - port_wset_list_vis + 1;
-    }
-    if (port_wset_list_scroll > count - port_wset_list_vis) port_wset_list_scroll = count - port_wset_list_vis;
-    if (port_wset_list_scroll < 0) port_wset_list_scroll = 0;
-}
-
-static void portWsetListOpenFor(s32 slot)
-{
-    const s32 rowy = (slot >= PORT_LIM_LIST_BASE) ? portLimListRowY(slot - PORT_LIM_LIST_BASE)
-                   : (slot == PORT_MPSET_LIST_LOAD) ? PORT_MP_PICK_Y0                        /* Load Settings, row 0 */
-                   : (slot >= PORT_WSET_LIST_LOAD) ? PORT_MP_PICK_Y0 + PORT_MP_PICK_PITCH   /* Load Set, row 1 */
-                                                   : PORT_MP_PICK_Y0 + slot * PORT_WSET_EDIT_PITCH;
-    const s32 ymax = PORT_SHEET_LAST_Y;
-    s32 count, live, top, at;
-
-    port_wset_list_slot = slot;
-    count = portWsetListCount();
-    live = portWsetListLive();
-    if (count <= 0)
-    {
-        port_wset_list_slot = -1;
-        return;
-    }
-    if (live < 0) live = 0;
-    port_wset_list_vis = (count < PORT_SHEET_LIST_LINES) ? count : PORT_SHEET_LIST_LINES;
-    port_wset_list_idx = live;
-    top = rowy - live * PORT_SHEET_ROW_PITCH;
-    if (top > ymax - (port_wset_list_vis - 1) * PORT_SHEET_ROW_PITCH)
-    {
-        top = ymax - (port_wset_list_vis - 1) * PORT_SHEET_ROW_PITCH;
-    }
-    if (top < PORT_SHEET_ROW_Y0)
-    {
-        top = PORT_SHEET_ROW_Y0;
-    }
-    at = (rowy - top) / PORT_SHEET_ROW_PITCH;
-    if (at < 0) at = 0;
-    if (at > port_wset_list_vis - 1) at = port_wset_list_vis - 1;
-    port_wset_list_scroll = live - at;
-    port_wset_list_top = top;
-    portWsetListFollow();
-    port_wset_list_anim = 0.0f;
-    port_wset_list_closing = FALSE;
-}
-
-/* the CRT switch-on / off, one step per banked 60 Hz field (portSheetListAnimTick's rule) */
-static void portWsetListAnimTick(void)
-{
-    static f32 field;
-
-    if (port_wset_list_slot < 0)
-    {
-        return;
-    }
-    field += portTickDelta;
-    if (field > 4.0f) field = 4.0f;
-    while (field >= 1.0f)
-    {
-        field -= 1.0f;
-        if (!port_wset_list_closing)
-        {
-            port_wset_list_anim += (port_wset_list_anim < 1.0f) ? PORT_SHEET_ANIM_W : PORT_SHEET_ANIM_H;
-            if (port_wset_list_anim > 2.0f) port_wset_list_anim = 2.0f;
-        }
-        else
-        {
-            port_wset_list_anim -= (port_wset_list_anim > 1.0f) ? PORT_SHEET_ANIM_H : PORT_SHEET_ANIM_W;
-            if (port_wset_list_anim <= 0.0f)
-            {
-                port_wset_list_slot = -1;
-                port_wset_list_closing = FALSE;
-                port_wset_list_anim = 0.0f;
-                field = 0.0f;
-                return;
-            }
-        }
-    }
-}
-
-static s32 portWsetListWidth(void)
-{
-    s32 wid = 0;
-    s32 i;
-
-    for (i = 0; i < portWsetListCount(); i++)
-    {
-        char text[32];
-        s32 th = 0, tw = 0;
-
-        snprintf(text, sizeof(text), "%s\n", portWsetListText(i));
-        textMeasure(&th, &tw, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        if (tw > wid) wid = tw;
-    }
-    wid += PORT_SHEET_LIST_PAD * 2;
-    if (portWsetListCount() > port_wset_list_vis)
-    {
-        wid += 8;   /* the more-above / more-below gutter */
-    }
-    return wid;
-}
-
-/* the list owns the tick while it is up: 1 = it took the input */
-static s32 portWsetListTick(void)
-{
-    static f32 listh = -1.0f, listv = -1.0f;
-    const s32 count = portWsetListCount();
-    const s32 x0 = portWsetListX() - PORT_SHEET_LIST_PAD;
-    const s32 w = portWsetListWidth();
-    const s32 was = port_wset_list_idx;
-    const s32 cursormoved = (cursor_h_pos != listh || cursor_v_pos != listv);
-    s32 wheel;
-    s32 e;
-
-    if (port_wset_list_slot < 0)
-    {
-        return FALSE;
-    }
-    portWsetListAnimTick();
-    listh = cursor_h_pos;
-    listv = cursor_v_pos;
-    if (port_wset_list_slot < 0 || port_wset_list_closing)
-    {
-        frontUpdateControlStickPosition();
-        return TRUE;   /* shutting: takes nothing, lets nothing through */
-    }
-    if (port_wset_list_anim >= 2.0f && cursormoved)
-    {
-        for (e = 0; e < port_wset_list_vis; e++)
-        {
-            const s32 ey = port_wset_list_top + e * PORT_SHEET_ROW_PITCH;
-
-            if (cursor_h_pos >= (f32) x0 && cursor_h_pos <= (f32) (x0 + w)
-                && cursor_v_pos >= (f32) (ey - 1) && cursor_v_pos < (f32) (ey - 1 + PORT_SHEET_ROW_PITCH))
-            {
-                port_wset_list_idx = port_wset_list_scroll + e;
-            }
-        }
-    }
-    wheel = portMouseWheelSteps();
-    {   /* up / down: a press steps, a hold repeats (0.4 s, then every 0.1 s -
-         * portSheetDpadStep's cadence) - the pad's digital Move D-pad and the
-         * D-pad / C buttons alike */
-        extern s32 portInputPadDigMoveP1(s32 *dx, s32 *dy) __attribute__((weak)); /* input_pc.c */
-        static f32 held[2];
-        static s32 prev[2];
-        s32 dx = 0, dy = 0;
-        s32 dir[2];
-        s32 step[2];
-        s32 a;
-
-        if (portInputPadDigMoveP1 != NULL)
-        {
-            portInputPadDigMoveP1(&dx, &dy);
-        }
-        const s32 lookon = portMenuLookActive();   /* the look stick quick-scrolls below; drop its C echo */
-
-        dir[0] = dy > 0 || joyGetButtons(PLAYER_1, U_JPAD | (lookon ? 0 : U_CBUTTONS));
-        dir[1] = dy < 0 || joyGetButtons(PLAYER_1, D_JPAD | (lookon ? 0 : D_CBUTTONS));
-        for (a = 0; a < 2; a++)
-        {
-            step[a] = dir[a] && !prev[a];
-            if (dir[a] && prev[a])
-            {
-                held[a] += portTickDelta;
-                if (held[a] >= 24.0f)
-                {
-                    step[a] = TRUE;
-                    held[a] -= 6.0f;
-                }
-            }
-            else
-            {
-                held[a] = 0.0f;
-            }
-            prev[a] = dir[a];
-        }
-        {
-            const s32 look = portMenuLookSteps();
-
-            if (look != 0)
-            {
-                port_wset_list_idx += look;
-                if (port_wset_list_idx < 0) port_wset_list_idx = 0;
-                if (port_wset_list_idx > count - 1) port_wset_list_idx = count - 1;
-                portWsetListFollow();
-                wheel = 0;
-            }
-        }
-        if (step[0] && port_wset_list_idx > 0)
-        {
-            port_wset_list_idx--;
-            portWsetListFollow();
-            wheel = 0;
-        }
-        else if (step[1] && port_wset_list_idx < count - 1)
-        {
-            port_wset_list_idx++;
-            portWsetListFollow();
-            wheel = 0;
-        }
-    }
-    if (wheel != 0 && count > port_wset_list_vis)
-    {   /* the wheel scrolls the window, not the highlight */
-        port_wset_list_scroll -= wheel;
-        if (port_wset_list_scroll > count - port_wset_list_vis) port_wset_list_scroll = count - port_wset_list_vis;
-        if (port_wset_list_scroll < 0) port_wset_list_scroll = 0;
-    }
-    if (port_wset_list_idx != was)
-    {
-        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, OPTION_CLICK2_SFX, NULL);
-    }
-    if (joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON))
-    {   /* A picks the highlight wherever the cursor is */
-        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        if (port_wset_list_slot >= PORT_LIM_LIST_BASE)
-        {   /* a limit: the value, then the list shuts */
-            portLimListPick(port_wset_list_slot - PORT_LIM_LIST_BASE, port_wset_list_idx);
-            port_wset_list_closing = TRUE;
-            frontUpdateControlStickPosition();
-            return TRUE;
-        }
-        if (port_wset_list_slot == PORT_MPSET_LIST_LOAD)
-        {   /* Load Settings: in force, back to the setup to see them */
-            const s32 ok = portMpSetApply(portMpSetName(port_wset_list_idx));
-
-            port_wset_list_slot = -1;
-            if (ok)
-            {
-                portMpPickLeave();
-            }
-            frontUpdateControlStickPosition();
-            return TRUE;
-        }
-        if (port_wset_list_slot == PORT_WSET_LIST_LOAD)
-        {   /* Load Set: straight into the set's editor (which drops the list) */
-            portWsetEditOpen(portWsetName(port_wset_list_idx));
-            frontUpdateControlStickPosition();
-            return TRUE;
-        }
-        portWsetPut(port_wset_list_slot, portMpWeaponCatalogItem(port_wset_list_idx));
-        port_wset_list_closing = TRUE;
-    }
-    else if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON))
-    {
-        port_wset_list_closing = TRUE;
-        sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, GUN_M60AMMGUN_3_SFX, NULL);
-    }
-    frontUpdateControlStickPosition();
-    return TRUE;
-}
-
-static Gfx *portWsetListDraw(Gfx *DL)
-{
-    const s32 count = portWsetListCount();
-    const s32 live = portWsetListLive();
-    const s32 x0 = portWsetListX() - PORT_SHEET_LIST_PAD;
-    const s32 y0 = port_wset_list_top;
-    const s32 w = portWsetListWidth();
-    const s32 n = port_wset_list_vis;
-    s32 bx0, by0, bx1, by1, cx, cy, e;
-    f32 aw, ah;
-
-    /* the sheet list's CRT switch-on: a line out of the centre, then open */
-    aw = (port_wset_list_anim < 1.0f) ? port_wset_list_anim : 1.0f;
-    ah = (port_wset_list_anim > 1.0f) ? port_wset_list_anim - 1.0f : 0.0f;
-    bx0 = x0 - 1;
-    bx1 = x0 + w + 1;
-    by0 = y0 - 3;
-    by1 = y0 + (n - 1) * PORT_SHEET_ROW_PITCH + 16;
-    cx = (bx0 + bx1) / 2;
-    cy = (by0 + by1) / 2;
-    {
-        const s32 curw = (s32) ((f32) (bx1 - bx0) * aw);
-        s32 curh = (s32) ((f32) (by1 - by0) * ah);
-
-        if (curh < 2) curh = 2;
-        bx0 = cx - (bx1 - bx0) / 2 + ((bx1 - bx0) - curw) / 2;
-        bx1 = bx0 + curw;
-        by0 = cy - (by1 - by0) / 2 + ((by1 - by0) - curh) / 2;
-        by1 = by0 + curh;
-    }
-    if (bx1 - bx0 < 2)
-    {
-        return DL;
-    }
-    DL = microcode_constructor_related_to_menus(DL, bx0, by0, bx1, by1, PORT_SHEET_COL_LIST_EDGE);
-    if (bx1 - bx0 > 4 && by1 - by0 > 4)
-    {
-        DL = microcode_constructor_related_to_menus(DL, bx0 + 1, by0 + 1, bx1 - 1, by1 - 1, PORT_SHEET_COL_LIST_BG);
-    }
-    DL = microcode_constructor(DL);
-    if (port_wset_list_anim < 2.0f)
-    {
-        return DL;
-    }
-    if (live >= port_wset_list_scroll && live < port_wset_list_scroll + n)
-    {
-        const s32 ly = y0 + (live - port_wset_list_scroll) * PORT_SHEET_ROW_PITCH;
-
-        DL = microcode_constructor_related_to_menus(DL, x0 + 1, ly - 1, x0 + w - 1, ly + 0xE, PORT_SHEET_COL_LIST_LIVE);
-    }
-    for (e = 0; e < n; e++)
-    {
-        const s32 idx = port_wset_list_scroll + e;
-        const s32 ey = y0 + e * PORT_SHEET_ROW_PITCH;
-        char text[32];
-        s32 x = x0 + PORT_SHEET_LIST_PAD;
-        s32 y = ey;
-
-        snprintf(text, sizeof(text), "%s\n", portWsetListText(idx));
-        if (idx == port_wset_list_idx)
-        {
-            DL = microcode_constructor_related_to_menus(DL, x0 + 1, ey - 1, x0 + w - 1, ey + 0xE, PORT_SHEET_COL_LIST_HOT);
-            DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, -1, viGetX(), viGetY(), 0, 0);
-        }
-        else
-        {
-            DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-        }
-    }
-    {   /* more above / more below */
-        const s32 ax = x0 + w - 7;
-        s32 k;
-
-        if (port_wset_list_scroll > 0)
-        {
-            for (k = 0; k < 3; k++)
-            {
-                DL = microcode_constructor_related_to_menus(DL, ax + k, y0 + k, ax + 6 - k, y0 + k + 1, 0x000000FF);
-            }
-        }
-        if (port_wset_list_scroll + n < count)
-        {
-            const s32 ay = y0 + (n - 1) * PORT_SHEET_ROW_PITCH + 10;
-
-            for (k = 0; k < 3; k++)
-            {
-                DL = microcode_constructor_related_to_menus(DL, ax + k, ay + 2 - k, ax + 6 - k, ay + 3 - k, 0x000000FF);
-            }
-        }
-    }
-    DL = microcode_constructor(DL);
-    return DL;
-}
+#endif
 
 
-static void portWsetInterface(void)
-{
-    const s32 press = joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON);
-    const s32 back = joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON);
 
-    viSetFovY(FOV_Y_F);
-    viSetAspect(ASPECT_RATIO_SD);
-    viSetZRange(100.0f, 10000.0f);
-    viSetUseZBuf(FALSE);
-    disable_all_switches(walletinst[0]);
-    set_item_visibility_in_objinstance(walletinst[0], SW_TABS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_PAPER, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_OHMSS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_CLASSIFIED, 1);
 
-    if (portOskIsOpen())
-    {   /* Save As: the keyboard owns the input, as on the sheet */
-        const f32 hx = cursor_h_pos;
-        const f32 hy = cursor_v_pos;
-
-        if (portOskTick() == PORT_OSK_ACCEPTED)
-        {
-            char typed[PORT_OSK_TEXT_MAX];
-            char clean[24];
-            const s32 usable = portWsetCleanName(strcpy(typed, portOskText()), clean, sizeof(clean));
-            s32 exists = FALSE;
-            s32 k;
-
-            for (k = 0; usable && k < portWsetCount(); k++)
-            {
-                exists |= (strcmp(portWsetName(k), clean) == 0);
-            }
-            if (!usable || (exists && strcmp(clean, port_wset_name) != 0) || (!exists && portWsetFull()))
-            {   /* say why in the title and stay up with the name (the layout keyboard's rule):
-                 * another set's name, a full list, or nothing usable typed */
-                frontOskAsk(!usable ? "NAME THIS SET" : exists ? "NAME IN USE" : "LIST FULL", typed);
-            }
-            else if (portWsetSave(clean, port_wset_items))
-            {   /* the editor carries on, on the saved set */
-                portWsetEditOpen(clean);
-            }
-        }
-        frontUpdateControlStickPosition();
-        cursor_h_pos = hx;
-        cursor_v_pos = hy;
-        return;
-    }
-
-    if (portWsetListTick())
-    {
-        return;
-    }
-
-    if (joyGetButtons(PLAYER_1, Z_TRIG|A_BUTTON) == 0)
-    {   /* the highlight follows the cursor while nothing is held */
-        const s32 n = (port_mp_pick == PORT_MP_PICK_EDIT) ? 11 : 2;   /* New Set, Load Set */
-        s32 i;
-
-        tab_prev_highlight = frontCheckCursorOnPreviousTab();
-        port_mp_pick_hover = -1;
-        for (i = 0; !tab_prev_highlight && i < n; i++)
-        {
-            s32 x, y;
-            const s32 pitch = (port_mp_pick == PORT_MP_PICK_EDIT && i < 8) ? PORT_WSET_EDIT_PITCH : PORT_MP_PICK_PITCH;
-
-            if (port_mp_pick == PORT_MP_PICK_EDIT)
-            {
-                portWsetEditPos(i, &x, &y);
-            }
-            else
-            {
-                portMpPickPos(i, &x, &y);
-            }
-            if ((s32) cursor_v_pos >= y - 1 && (s32) cursor_v_pos < y - 1 + pitch
-                && (s32) cursor_h_pos >= x - 4 && (s32) cursor_h_pos < x - 4 + PORT_MP_PICK_COLW)
-            {
-                port_mp_pick_hover = i;
-            }
-        }
-        if (port_mp_pick_hover != 10)
-        {
-            port_wset_del_armed = FALSE;   /* Delete's second press must be the next thing done */
-        }
-    }
-
-    if (port_mp_pick == PORT_MP_PICK_EDIT && port_mp_pick_hover >= 0 && port_mp_pick_hover < 8)
-    {   /* D-pad left / right on a slot, for a pad */
-        if (joyGetButtonsPressedThisFrame(PLAYER_1, L_JPAD))
-        {
-            portWsetStep(port_mp_pick_hover, -1);
-        }
-        else if (joyGetButtonsPressedThisFrame(PLAYER_1, R_JPAD))
-        {
-            portWsetStep(port_mp_pick_hover, 1);
-        }
-    }
-
-    if (back || (press && tab_prev_highlight))
-    {   /* one screen back: the editor to the sets, the sets to the Weapons list */
-        sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        if (port_mp_pick == PORT_MP_PICK_EDIT)
-        {
-            portWsetListOpen();
-        }
-        else
-        {
-            port_mp_pick = PORT_MP_PICK_WEAPONS;
-            port_mp_pick_hover = -1;
-        }
-        return;
-    }
-    if (!press || port_mp_pick_hover < 0)
-    {
-        frontUpdateControlStickPosition();
-        return;
-    }
-    sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-    if (port_mp_pick == PORT_MP_PICK_CUSTOM)
-    {
-        if (port_mp_pick_hover == 0)
-        {
-            portWsetEditOpen("");   /* a draft: build first, name it with Save As */
-        }
-        else
-        {
-            portWsetListOpenFor(PORT_WSET_LIST_LOAD);   /* the saved sets' drop-down (none saved: nothing) */
-        }
-    }
-    else if (port_mp_pick_hover < 8)
-    {   /* the slot's weapon list (the sheet's drop-down) */
-        portWsetListOpenFor(port_mp_pick_hover);
-    }
-    else if (port_mp_pick_hover == 8)
-    {   /* Use This Set: in force, named on the setup screen ("Custom" for an
-         * unsaved draft), back there */
-        portMpWeaponCustomApply(port_wset_items);
-        portWsetSetCurrent(port_wset_name);
-        portMpPickLeave();
-        return;
-    }
-    else if (port_mp_pick_hover == 9)
-    {   /* Save As: a draft's name, or a copy of a saved set under a new one */
-        frontOskAsk("SAVE SET AS", (port_wset_name[0] != '\0') ? port_wset_name : NULL);
-    }
-    else if (port_wset_name[0] == '\0')
-    {
-        /* Delete on a draft: nothing on disk to delete (greyed) */
-    }
-    else if (!port_wset_del_armed)
-    {
-        port_wset_del_armed = TRUE;
-    }
-    else
-    {
-        portWsetDelete(port_wset_name);
-        portWsetListOpen();
-    }
-    frontUpdateControlStickPosition();
-}
-
-static Gfx *portWsetConstruct(Gfx *DL)
-{
-    char line[48];
-    s32 x, y, h, w, i;
-    const s32 edit = (port_mp_pick == PORT_MP_PICK_EDIT);
-    const s32 n = edit ? 11 : 2;
-
-    DL = viSetFillColor(DL, 0, 0, 0);
-    DL = viFillScreen(DL);
-    DL = frontSetupMenuBackground(DL);
-    DL = microcode_constructor(DL);
-
-    snprintf(line, sizeof(line), "%s\n", !edit ? "Custom Weapons" : (port_wset_name[0] != '\0') ? port_wset_name : "New Set");
-    x = 0x37;
-    y = 0x66;
-    DL = frontPrintText(DL, &x, &y, (u8 *) line, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-
-    for (i = 0; i < n; i++)
-    {
-        s32 alpha = 0xFF;
-        s32 lit = (i == port_mp_pick_hover);
-
-        if (edit && i < 8)
-        {
-            snprintf(line, sizeof(line), "%d  %s\n", (int) i + 1, portWsetWeaponName(port_wset_items[i]));
-        }
-        else if (edit)
-        {
-            snprintf(line, sizeof(line), "%s\n", (i == 8) ? "Use This Set" : (i == 9) ? "Save As"
-                                                 : port_wset_del_armed ? "Confirm Delete" : "Delete Set");
-            alpha = (i == 10 && port_wset_name[0] == '\0') ? 0x70 : 0xFF;   /* a draft has nothing to delete */
-        }
-        else
-        {
-            snprintf(line, sizeof(line), "%s\n", (i == 0) ? "New Set" : "Load Set");
-            alpha = (i == 1 && portWsetCount() == 0) ? 0x70 : 0xFF;   /* nothing saved yet */
-        }
-        textMeasure(&h, &w, (u8 *) line, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        if (edit)
-        {
-            portWsetEditPos(i, &x, &y);
-        }
-        else
-        {
-            portMpPickPos(i, &x, &y);
-        }
-        if (lit)
-        {
-            DL = microcode_constructor_related_to_menus(DL, x - 2, y - 1, x + w + 3, y + 0xE, 0x32);
-        }
-        DL = frontPrintText(DL, &x, &y, (u8 *) line, ptrFontZurichBoldChars, ptrFontZurichBold, alpha, viGetX(), viGetY(), 0, 0);
-    }
-
-    DL = frontAddPreviousTabText(DL);
-    if (port_wset_list_slot >= 0)
-    {
-        DL = portWsetListDraw(DL);
-    }
-    DL = frontDrawCursor(DL);
-    return DL;
-}
-
+#ifndef TARGET_N64
 /* GAME LIMITS AND MATCH SETTINGS. Game Limits (the MP setup row that was Game
  * Length) is this screen's PORT_MP_PICK_LIMITS: Time Limit, Kill Limit, Lives
  * and Teams, one per row. A on a limit opens its values in the CRT drop-down;
@@ -14781,14 +7614,11 @@ static Gfx *portWsetConstruct(Gfx *DL)
 s32 get_players_team_or_scenario_item_flag(int player);
 
 enum { PORT_SCEN_BASE, PORT_SCEN_TIME, PORT_SCEN_KILLS, PORT_SCEN_LIVES, PORT_SCEN_FIELDS };
-#define PORT_LIM_TEAMS_ROW 3   /* Time, Kills, Lives, Teams, then a row per player */
-#define PORT_MPSET_ROWS    3   /* Load, Save, Delete */
 
 static const s32 port_lim_time[] = { 0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60 };
 static const s32 port_lim_kills[] = { 0, 1, 3, 5, 10, 15, 20, 25, 30, 50, 100 };
 static const s32 port_lim_lives[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, 35, 40, 45, 50 };
 
-static s32 port_mpset_del_armed;      /* Delete Settings was pressed once */
 
 static s32 portScenValid(s32 base)
 {
@@ -14805,28 +7635,6 @@ static s32 portLimFixed(s32 base, s32 field)
         || (base == SCENARIO_TLD && field == PORT_SCEN_KILLS);
 }
 
-/* step a field to the next / previous value in its list, wrapping */
-static void portLimStep(s32 v[PORT_SCEN_FIELDS], s32 field, s32 dir)
-{
-    const s32 *list;
-    s32 n, k, at = 0;
-
-    if (field == PORT_SCEN_BASE || portLimFixed(v[PORT_SCEN_BASE], field))
-    {
-        return;
-    }
-    list = (field == PORT_SCEN_TIME) ? port_lim_time : (field == PORT_SCEN_KILLS) ? port_lim_kills : port_lim_lives;
-    n = (field == PORT_SCEN_TIME) ? ARRAYCOUNT(port_lim_time) : (field == PORT_SCEN_KILLS) ? ARRAYCOUNT(port_lim_kills)
-                                                               : ARRAYCOUNT(port_lim_lives);
-    for (k = 0; k < n; k++)
-    {
-        if (list[k] <= v[field])
-        {
-            at = k;   /* a hand-edited value steps from the nearest one below */
-        }
-    }
-    v[field] = list[(at + ((dir < 0) ? n - 1 : 1)) % n];
-}
 
 static const char *portLimValue(const s32 v[PORT_SCEN_FIELDS], s32 field)
 {
@@ -14959,38 +7767,6 @@ static const char *portLimTeamsText(void)
     return text;
 }
 
-/* a player's row: swap sides, unless they are the last on theirs */
-static void portLimTeamSwap(s32 player)
-{
-    s32 i, mates = 0;
-
-    for (i = 0; i < get_selected_num_players(); i++)
-    {
-        mates += (i != player && port_mp_team[i] == port_mp_team[player]);
-    }
-    if (mates > 0)
-    {
-        port_mp_team[player] = !port_mp_team[player];
-    }
-}
-
-static void portLimRowPos(s32 i, s32 *x, s32 *y)
-{
-    *x = 0x39;
-    *y = PORT_MP_PICK_Y0 + i * PORT_MP_PICK_PITCH;
-}
-
-/* Game Limits: step one of the live settings */
-static void portLimLiveStep(s32 row, s32 dir)
-{
-    s32 v[PORT_SCEN_FIELDS];
-
-    portLimLive(v);
-    portLimStep(v, row + 1, dir);   /* rows 0-2 are fields 1-3 */
-    port_mp_lim[PORT_LIM_TIME] = v[PORT_SCEN_TIME];
-    port_mp_lim[PORT_LIM_KILLS] = v[PORT_SCEN_KILLS];
-    port_mp_lim[PORT_LIM_LIVES] = v[PORT_SCEN_LIVES];
-}
 
 /* THE LIMITS DROP-DOWN: A on a Time Limit / Kill Limit / Lives value opens the
  * options sheet's CRT list of that field's values (portWsetList*, slot
@@ -15042,19 +7818,6 @@ static s32 portLimListLive(s32 field)
     return at;
 }
 
-/* the field's row: Time is the first */
-static s32 portLimListRowY(s32 field)
-{
-    return PORT_MP_PICK_Y0 + (field - 1) * PORT_MP_PICK_PITCH;
-}
-
-static void portLimListPick(s32 field, s32 idx)
-{
-    s32 n;
-    const s32 x = portLimListOf(field, &n)[idx];
-
-    port_mp_lim[field - PORT_SCEN_TIME] = x;   /* fields 1-3 are PORT_LIM_TIME..LIVES */
-}
 
 /* parse a whole number, sign allowed (the settings file) */
 static s32 portMpSetInt(const char *s)
@@ -15121,17 +7884,6 @@ static s32 portMpSetBuildText(const char *name, char *text, s32 cap)
     return (len >= cap) ? -1 : len;
 }
 
-/* Save Settings: the settings in force to Data/MatchSettings/<name>.gemp */
-static s32 portMpSetSave(const char *name)
-{
-    static char text[4096];
-
-    if (portMpSetBuildText(name, text, sizeof(text)) < 0)
-    {
-        return FALSE;
-    }
-    return portMpSetWrite(name, text);
-}
 
 static s32 portMpSetApplyText(char *text);
 
@@ -15146,10 +7898,291 @@ void portMpSettingsApply(char *text)
     portMpSetApplyText(text);
 }
 
-/* Load Settings: put a saved file in force; a key missing or out of range
- * keeps what is in force */
+#ifndef TARGET_N64
+/* ---- the overlay's GAME / PLAYER tabs (port_mpoverlay.h) ------------------------------------ */
+#include "port_mpoverlay.h"
+
+/* a menu string without its newlines (some have one inside: "Health -10\n(Hero)") */
+static void portMpOvText(char *dst, const char *src)
+{
+    s32 i = 0;
+
+    for (; src != NULL && *src != '\0' && i < PORT_MPOV_TEXT - 1; src++)
+    {
+        if (*src == '\n')
+        {
+            if (src[1] != '\0' && i > 0) dst[i++] = ' ';
+            continue;
+        }
+        dst[i++] = *src;
+    }
+    dst[i] = '\0';
+}
+
+static PortMpOvRow *portMpOvRow(PortMpOvRow *rows, int *n, int cap, const char *key, const char *label, int section)
+{
+    PortMpOvRow *r;
+
+    if (*n >= cap)
+    {
+        return NULL;
+    }
+    r = &rows[(*n)++];
+    memset(r, 0, sizeof(*r));
+    snprintf(r->key, sizeof(r->key), "%s", key);
+    portMpOvText(r->label, label);
+    r->section = section;
+    r->cur = -1;
+    return r;
+}
+
+static void portMpOvChoice(PortMpOvRow *r, int value, const char *text, int inForce)
+{
+    if (r == NULL || r->count >= PORT_MPOV_CHOICES)
+    {
+        return;
+    }
+    r->values[r->count] = value;
+    portMpOvText(r->choice[r->count], text);
+    if (inForce)
+    {
+        r->cur = r->count;
+        snprintf(r->value, sizeof(r->value), "%s", r->choice[r->count]);
+    }
+    r->count++;
+}
+
+int portMpOvDescribe(PortMpOvRow *rows, int cap, int online)
+{
+    static const char *const limKeys[3] = { "time", "kills", "lives" };
+    static const char *const limLabels[3] = { "Time Limit", "Kill Limit", "Lives" };
+    PortMpOvRow *r;
+    int n = 0;
+    s32 i, k, v[PORT_SCEN_FIELDS];
+
+    /* scenario: the ones this many players can play */
+    r = portMpOvRow(rows, &n, cap, "scenario", "Scenario", PORT_MPOV_SEC_MATCH);
+    for (i = 0; i < PORT_SCEN_LISTED; i++)
+    {
+        if (portScenValid(i) || i == scenario)
+        {
+            portMpOvChoice(r, i, (const char *) langGet(mp_player_counts[i].stage), i == scenario);
+        }
+    }
+    /* arena */
+    r = portMpOvRow(rows, &n, cap, "level", "Arena", PORT_MPOV_SEC_MATCH);
+    for (i = 0; i < MP_STAGE_SELECTED_MAX; i++)
+    {
+        if (check_if_mp_stage_unlocked(i))
+        {
+            portMpOvChoice(r, i, (const char *) langGet(multi_stage_setups[i].select_screen_text_preset), i == MP_stage_selected);
+        }
+    }
+    /* limits: the lists the Game Limits screen steps through */
+    portLimLive(v);
+    for (k = 0; k < 3; k++)
+    {
+        const s32 field = PORT_SCEN_TIME + k;
+        r = portMpOvRow(rows, &n, cap, limKeys[k], limLabels[k], PORT_MPOV_SEC_MATCH);
+        if (r == NULL) break;
+        if (portLimFixed(scenario, field))
+        {
+            r->locked = 1;
+            portMpOvText(r->value, portLimValue(v, field));
+            continue;
+        }
+        for (i = 0; i < portLimListCount(field); i++)
+        {
+            portMpOvChoice(r, portLimListOf(field, &(s32){ 0 })[i], portLimListText(field, i), i == portLimListLive(field));
+        }
+    }
+    /* weapons */
+    r = portMpOvRow(rows, &n, cap, "weapons", "Weapons", PORT_MPOV_SEC_MATCH);
+    if (r != NULL)
+    {
+        const s32 set = getMPWeaponSet();
+        r->locked = !unlock_weapon_select;
+        for (i = 0; i < portMpWeaponSetCount() && i < PORT_MP_WEAPONSET_CUSTOM_IDX; i++)
+        {
+            portMpOvChoice(r, i, (const char *) langGet(portMpWeaponSetTextID(i)), i == set);
+        }
+        if (set == PORT_MP_WEAPONSET_CUSTOM_IDX)
+        {
+            portMpOvChoice(r, set, (const char *) portWsetRowText(), 1);   /* shown; picking it is the game's CUSTOM screen */
+        }
+        if (!online)
+        {   /* rolled by each machine on its own clock: offline only */
+            portMpOvChoice(r, 15, "Random", set == 15);
+            portMpOvChoice(r, 16, "Random Set", set == 16);
+        }
+        if (r->locked)
+        {
+            r->count = 0;
+        }
+    }
+    /* teams */
+    r = portMpOvRow(rows, &n, cap, "teams", "Teams", PORT_MPOV_SEC_MATCH);
+    if (r != NULL)
+    {
+        if (portMpTeamsAllowed())
+        {
+            portMpOvChoice(r, 0, "Off", !port_mp_teams_on);
+            portMpOvChoice(r, 1, "On", port_mp_teams_on);
+        }
+        else
+        {
+            r->locked = 1;
+        }
+        portMpOvText(r->value, portLimTeamsText());
+    }
+    /* per player: health, and a side when teams are on */
+    for (i = 0; i < get_selected_num_players(); i++)
+    {
+        char key[16], label[24];
+
+        snprintf(key, sizeof(key), "health%d", (int) i + 1);
+        snprintf(label, sizeof(label), "Player %d Health", (int) i + 1);
+        r = portMpOvRow(rows, &n, cap, key, label, PORT_MPOV_SEC_PLAYERS);
+        if (r == NULL) break;
+        r->locked = !unlock_handicap;
+        for (k = 0; k <= 10; k++)
+        {
+            portMpOvChoice(r, k, (const char *) langGet(MP_handicap_table[k].text_preset), k == player_handicap[i]);
+        }
+        if (r->locked) r->count = 0;
+        if (portMpTeamsPicked())
+        {
+            snprintf(key, sizeof(key), "team%d", (int) i + 1);
+            snprintf(label, sizeof(label), "Player %d Team", (int) i + 1);
+            r = portMpOvRow(rows, &n, cap, key, label, PORT_MPOV_SEC_PLAYERS);
+            if (r == NULL) break;
+            portMpOvChoice(r, 0, "Red", port_mp_team[i] == 0);
+            portMpOvChoice(r, 1, "Blue", port_mp_team[i] != 0);
+        }
+    }
+    /* the Gameplay Options switches, then the cheats (after the column break) */
+    {
+        s32 section = PORT_MPOV_SEC_RULES;
+
+        for (i = 0; i < (s32) ARRAYCOUNT(port_sheet_rows_mpopts); i++)
+        {
+            const struct PortSheetRow *sr = &port_sheet_rows_mpopts[i];
+            s32 o, cur;
+
+            if (sr->kind == SHROW_COLBREAK)
+            {
+                section = PORT_MPOV_SEC_CHEATS;
+                continue;
+            }
+            o = (sr->kind == SHROW_OPT && sr->key != NULL) ? portOptFind(sr->key) : -1;
+            if (o < 0 || !portOptAvailable(o))
+            {
+                continue;
+            }
+            r = portMpOvRow(rows, &n, cap, sr->key, portOptLabel(o), section);
+            if (r == NULL) break;
+            cur = portOptValueIndex(o);
+            for (k = 0; k < portOptValueCount(o); k++)
+            {
+                portMpOvChoice(r, k, portOptValueTextAt(o, k), k == cur);   /* values: the option's index */
+            }
+        }
+    }
+    return n;
+}
+
+int portMpOvSet(const char *key, int value)
+{
+    char text[64];
+
+    if (strncmp(key, "mp_", 3) == 0)
+    {   /* a Gameplay Options switch: by its index; the lobby's next capture publishes it */
+        const s32 o = portOptFind(key);
+        return (o >= 0) ? (portOptSetIndex(o, value), 1) : 0;
+    }
+    if (strcmp(key, "weapons") == 0 && value == PORT_MP_WEAPONSET_CUSTOM_IDX)
+    {
+        return 0;   /* a custom set is built on the game's own screen */
+    }
+    snprintf(text, sizeof(text), "%s=%d\n", key, value);
+    portMpSetApplyText(text);
+    return 1;
+}
+
+/* a weapon's name, for the custom set's catalog (mp_weapon.c portMpWeaponCatalog*) */
+const char *portMpOvWeaponName(int item)
+{
+    switch (item)
+    {
+        case ITEM_UNARMED:       return "Slappers";
+        case ITEM_TT33:          return "DD44 Dostovei";
+        case ITEM_WPPK:          return "PP7";
+        case ITEM_WPPKSIL:       return "PP7 Silenced";
+        case ITEM_RUGER:         return "Cougar Magnum";
+        case ITEM_THROWKNIFE:    return "Throwing Knife";
+        case ITEM_SKORPION:      return "Klobb";
+        case ITEM_MP5K:          return "D5K Deutsche";
+        case ITEM_UZI:           return "ZMG 9mm";
+        case ITEM_FNP90:         return "RC-P90";
+        case ITEM_AUTOSHOT:      return "Auto Shotgun";
+        case ITEM_AK47:          return "KF7 Soviet";
+        case ITEM_M16:           return "AR33 Assault";
+        case ITEM_SNIPERRIFLE:   return "Sniper Rifle";
+        case ITEM_GRENADE:       return "Hand Grenade";
+        case ITEM_GRENADELAUNCH: return "Grenade Launcher";
+        case ITEM_ROCKETLAUNCH:  return "Rocket Launcher";
+        case ITEM_REMOTEMINE:    return "Remote Mine";
+        case ITEM_TIMEDMINE:     return "Timed Mine";
+        case ITEM_PROXIMITYMINE: return "Proximity Mine";
+        case ITEM_LASER:         return "Moonraker Laser";
+        case ITEM_GOLDENGUN:     return "Golden Gun";
+        default:                 return "?";
+    }
+}
+
+int portMpOvCharCount(void)
+{
+    return PORT_MP_CHAR_COUNT;
+}
+
+int portMpOvCharAt(int pos)
+{
+    return portMpCharAt(pos);
+}
+
+const char *portMpOvCharName(int c)
+{
+    static char name[PORT_MPOV_TEXT];
+
+    portMpOvText(name, portMpCharName(c));
+    return name;
+}
+
+int portMpOvCharPhoto(int c)
+{
+    return (c >= 0 && c < PORT_MP_CHAR_COUNT) ? mp_chr_setup[c].select_photo : 14;
+}
+
+int portMpOvPlayerChar(int player)
+{
+    return (player >= 0 && player < MAX_PLAYER_COUNT) ? player_char[player] : -1;
+}
+
+void portMpOvSetPlayerChar(int player, int c)
+{
+    if (player >= 0 && player < MAX_PLAYER_COUNT && c >= 0 && c < PORT_MP_CHAR_COUNT)
+    {
+        player_char[player] = c;
+    }
+}
+#endif
+
+/* Load Settings (GE_MPSET): put a saved file in force; a key missing or out
+ * of range keeps what is in force */
 static s32 portMpSetApply(const char *name)
 {
+    extern s32 portMpSetRead(const char *name, char *buf, s32 size);   /* port_mpsettings.c */
+    extern void portMpSetSetCurrent(const char *name);
     static char text[4096];
 
     if (!portMpSetRead(name, text, sizeof(text)))
@@ -15270,25 +8303,6 @@ static s32 portMpSetApplyText(char *text)
     return TRUE;
 }
 
-static s32 portLimRowGrey(s32 i)
-{
-    if (port_mp_pick == PORT_MP_PICK_LIMITS)
-    {
-        return (i == PORT_LIM_TEAMS_ROW) ? !portMpTeamsAllowed()
-             : (i < PORT_LIM_TEAMS_ROW) ? portLimFixed(scenario, i + 1) : FALSE;
-    }
-    return (i == 0) ? (portMpSetCount() == 0)                  /* Load with nothing saved */
-         : (i == 2) ? (portMpSetCurrent()[0] == '\0') : FALSE; /* Delete with no name */
-}
-
-static s32 portLimRowCount(void)
-{
-    if (port_mp_pick == PORT_MP_PICK_LIMITS)
-    {
-        return PORT_LIM_TEAMS_ROW + 1 + (portMpTeamsPicked() ? get_selected_num_players() : 0);
-    }
-    return PORT_MPSET_ROWS;
-}
 
 /* ==== online match start (port/src/net.c) ==================================
  * The host packs everything a client needs to start the identical match: the
@@ -15404,426 +8418,8 @@ static void portNetMatchStartNow(const u8 *in, s32 n)
     briefingpage = -1;
     frontChangeMenu(MENU_RUN_STAGE, 1);
 }
-
-/* Load / Save Settings: opened from the setup's bottom row */
-static void portMpSetOpen(void)
-{
-    portMpSetRescan();
-    port_mpset_del_armed = FALSE;
-    portMpPickOpen(PORT_MP_PICK_SETTINGS);
-}
-
-/* Game Limits and Load / Save Settings: the input */
-static void portLimInterface(void)
-{
-    const s32 press = joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON);
-    const s32 back = joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON);
-    const s32 n = portLimRowCount();
-    const s32 hov = port_mp_pick_hover;
-    const s32 limits = (port_mp_pick == PORT_MP_PICK_LIMITS);
-
-    portMpTeamsEnsure();   /* a side emptied by fewer players gets the first split */
-    viSetFovY(FOV_Y_F);
-    viSetAspect(ASPECT_RATIO_SD);
-    viSetZRange(100.0f, 10000.0f);
-    viSetUseZBuf(FALSE);
-    disable_all_switches(walletinst[0]);
-    set_item_visibility_in_objinstance(walletinst[0], SW_TABS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_PAPER, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_OHMSS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_CLASSIFIED, 1);
-
-    if (portOskIsOpen())
-    {   /* Save Settings: the keyboard owns the input */
-        const f32 hx = cursor_h_pos;
-        const f32 hy = cursor_v_pos;
-
-        if (portOskTick() == PORT_OSK_ACCEPTED)
-        {
-            char typed[PORT_OSK_TEXT_MAX];
-            char clean[24];
-            const s32 usable = portWsetCleanName(strcpy(typed, portOskText()), clean, sizeof(clean));
-            s32 exists = FALSE;
-            s32 k;
-
-            for (k = 0; usable && k < portMpSetCount(); k++)
-            {
-                exists |= (strcmp(portMpSetName(k), clean) == 0);
-            }
-            if (!usable || (exists && strcmp(clean, portMpSetCurrent()) != 0) || (!exists && portMpSetFull()))
-            {
-                frontOskAsk(!usable ? "NAME THESE SETTINGS" : exists ? "NAME IN USE" : "LIST FULL", typed);
-            }
-            else if (portMpSetSave(clean))
-            {
-                portMpSetSetCurrent(clean);
-                portMpSetRescan();
-            }
-        }
-        frontUpdateControlStickPosition();
-        cursor_h_pos = hx;
-        cursor_v_pos = hy;
-        return;
-    }
-
-    if (portWsetListTick())
-    {   /* a limit's or Load Settings' drop-down */
-        return;
-    }
-
-    if (joyGetButtons(PLAYER_1, Z_TRIG|A_BUTTON) == 0)
-    {   /* the highlight follows the cursor while nothing is held */
-        s32 i;
-
-        tab_prev_highlight = frontCheckCursorOnPreviousTab();
-        port_mp_pick_hover = -1;
-        for (i = 0; !tab_prev_highlight && i < n; i++)
-        {
-            s32 x, y;
-
-            portLimRowPos(i, &x, &y);
-            if ((s32) cursor_v_pos >= y - 1 && (s32) cursor_v_pos < y - 1 + PORT_MP_PICK_PITCH
-                && (s32) cursor_h_pos >= x - 4 && (s32) cursor_h_pos < x + 0xF0)
-            {
-                port_mp_pick_hover = i;
-            }
-        }
-        if (limits || port_mp_pick_hover != 2)
-        {
-            port_mpset_del_armed = FALSE;
-        }
-    }
-
-    if (limits && hov >= 0)
-    {   /* D-pad left / right on a value row */
-        const s32 dir = joyGetButtonsPressedThisFrame(PLAYER_1, L_JPAD) ? -1
-                      : joyGetButtonsPressedThisFrame(PLAYER_1, R_JPAD) ? 1 : 0;
-
-        if (dir != 0 && !portLimRowGrey(hov))
-        {
-            if (hov < PORT_LIM_TEAMS_ROW)
-            {
-                portLimLiveStep(hov, dir);
-            }
-            else if (hov == PORT_LIM_TEAMS_ROW)
-            {
-                port_mp_teams_on = !port_mp_teams_on;
-                portMpTeamsEnsure();
-            }
-            else
-            {
-                portLimTeamSwap(hov - PORT_LIM_TEAMS_ROW - 1);
-            }
-        }
-    }
-
-    if (back || (press && tab_prev_highlight))
-    {   /* back to the setup */
-        sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        portMpPickLeave();
-        return;
-    }
-    if (!press || hov < 0)
-    {
-        frontUpdateControlStickPosition();
-        return;
-    }
-    sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-    if (portLimRowGrey(hov))
-    {
-        /* nothing to do there */
-    }
-    else if (limits)
-    {
-        if (hov < PORT_LIM_TEAMS_ROW)
-        {
-            portWsetListOpenFor(PORT_LIM_LIST_BASE + hov + 1);   /* rows 0-2 are fields 1-3 */
-        }
-        else if (hov == PORT_LIM_TEAMS_ROW)
-        {
-            port_mp_teams_on = !port_mp_teams_on;
-            portMpTeamsEnsure();
-        }
-        else
-        {
-            portLimTeamSwap(hov - PORT_LIM_TEAMS_ROW - 1);
-        }
-    }
-    else if (hov == 0)
-    {
-        portWsetListOpenFor(PORT_MPSET_LIST_LOAD);
-    }
-    else if (hov == 1)
-    {
-        frontOskAsk("SAVE SETTINGS AS", (portMpSetCurrent()[0] != '\0') ? portMpSetCurrent() : NULL);
-    }
-    else if (!port_mpset_del_armed)
-    {
-        port_mpset_del_armed = TRUE;
-    }
-    else
-    {
-        portMpSetDelete(portMpSetCurrent());
-        port_mpset_del_armed = FALSE;
-    }
-    frontUpdateControlStickPosition();
-}
-
-static Gfx *portLimConstruct(Gfx *DL)
-{
-    char line[48];
-    s32 v[PORT_SCEN_FIELDS];
-    s32 x, y, h, w, i;
-    const s32 n = portLimRowCount();
-    const s32 limits = (port_mp_pick == PORT_MP_PICK_LIMITS);
-
-    DL = viSetFillColor(DL, 0, 0, 0);
-    DL = viFillScreen(DL);
-    DL = frontSetupMenuBackground(DL);
-    DL = microcode_constructor(DL);
-
-    snprintf(line, sizeof(line), "%s\n", limits ? "Game Limits" : "Load / Save Settings");
-    x = 0x37;
-    y = 0x66;
-    DL = frontPrintText(DL, &x, &y, (u8 *) line, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-
-    portLimLive(v);
-    for (i = 0; i < n; i++)
-    {
-        static const char *const limlabel[PORT_LIM_TEAMS_ROW + 1] = { "Time Limit", "Kill Limit", "Lives", "Teams" };
-        static const char *const setlabel[PORT_MPSET_ROWS] = { "Load Settings", "Save Settings", "Delete Settings" };
-        const s32 alpha = portLimRowGrey(i) ? 0x70 : 0xFF;
-        const char *value = NULL;
-        u32 valcolour = 0;   /* RGB over alpha: a side's name in its own colour */
-
-        if (limits && i > PORT_LIM_TEAMS_ROW)
-        {   /* a player's side */
-            const s32 p = i - PORT_LIM_TEAMS_ROW - 1;
-
-            snprintf(line, sizeof(line), "Player %d\n", (int) p + 1);
-            value = port_mp_team[p] ? "Blue\n" : "Red\n";
-            valcolour = port_mp_team[p] ? 0x2828FF00 : 0xD0000000;   /* the radar's blue and red */
-        }
-        else if (limits)
-        {
-            snprintf(line, sizeof(line), "%s\n", limlabel[i]);
-            value = (i == PORT_LIM_TEAMS_ROW) ? portLimTeamsText() : portLimValue(v, i + 1);
-        }
-        else
-        {
-            static char named[32];
-
-            snprintf(line, sizeof(line), "%s\n", (i == 2 && port_mpset_del_armed) ? "Confirm Delete" : setlabel[i]);
-            if (i > 0 && portMpSetCurrent()[0] != '\0')
-            {
-                snprintf(named, sizeof(named), "%s\n", portMpSetCurrent());
-                value = named;
-            }
-        }
-        textMeasure(&h, &w, (u8 *) line, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        portLimRowPos(i, &x, &y);
-        if (i == port_mp_pick_hover)
-        {
-            s32 vw = 0;
-
-            if (value != NULL)
-            {
-                textMeasure(&h, &vw, (u8 *) value, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-                w = (limits ? PORT_LIM_VALUE_X : PORT_MPSET_VALUE_X) - x + vw;
-            }
-            DL = microcode_constructor_related_to_menus(DL, x - 2, y - 1, x + w + 3, y + 0xE, 0x32);
-        }
-        DL = frontPrintText(DL, &x, &y, (u8 *) line, ptrFontZurichBoldChars, ptrFontZurichBold, alpha, viGetX(), viGetY(), 0, 0);
-        if (value != NULL)
-        {
-            portLimRowPos(i, &x, &y);
-            x = limits ? PORT_LIM_VALUE_X : PORT_MPSET_VALUE_X;
-            DL = frontPrintText(DL, &x, &y, (u8 *) value, ptrFontZurichBoldChars, ptrFontZurichBold, valcolour | alpha, viGetX(), viGetY(), 0, 0);
-        }
-    }
-
-    DL = frontAddPreviousTabText(DL);
-    if (port_wset_list_slot >= 0)
-    {
-        DL = portWsetListDraw(DL);
-    }
-    DL = frontDrawCursor(DL);
-    return DL;
-}
-
-/* Rare's team screen leaves to the setup (only demos' and GE_MPSCENARIO's
- * team scenarios reach it now: teams are set on Game Limits) */
-static void portTeamsLeave(void)
-{
-    frontChangeMenu(MENU_MP_OPTIONS, FALSE);
-}
-
-static void portMpPickInterface(void)
-{
-    const s32 n = portMpPickCount();
-
-    if (port_mp_pick == PORT_MP_PICK_CUSTOM || port_mp_pick == PORT_MP_PICK_EDIT)
-    {
-        portWsetInterface();
-        return;
-    }
-    if (port_mp_pick >= PORT_MP_PICK_LIMITS)
-    {
-        portLimInterface();
-        return;
-    }
-
-    viSetFovY(FOV_Y_F);
-    viSetAspect(ASPECT_RATIO_SD);
-    viSetZRange(100.0f, 10000.0f);
-    viSetUseZBuf(FALSE);
-
-    if (joyGetButtons(PLAYER_1, Z_TRIG|A_BUTTON) == 0)
-    {   /* the highlight follows the cursor while nothing is held, as Scenario's does */
-        tab_prev_highlight = frontCheckCursorOnPreviousTab();
-        port_mp_pick_hover = -1;
-        if (!tab_prev_highlight && port_mp_pick == PORT_MP_PICK_WEAPONS && (s32) cursor_v_pos >= PORT_MP_PICK_Y0 - 1)
-        {
-            const s32 row = ((s32) cursor_v_pos - (PORT_MP_PICK_Y0 - 1)) / PORT_MP_WPN_PITCH;
-            const s32 col = ((s32) cursor_h_pos >= 0x39 + PORT_MP_PICK_COLW - 4) ? 1 : 0;
-
-            port_mp_pick_hover = portMpWpnAt(col, row, n);
-        }
-        else if (!tab_prev_highlight && (s32) cursor_v_pos >= PORT_MP_PICK_Y0 - 1)
-        {
-            const s32 row = ((s32) cursor_v_pos - (PORT_MP_PICK_Y0 - 1)) / PORT_MP_PICK_PITCH;
-            const s32 col = (n > PORT_MP_PICK_PERCOL && (s32) cursor_h_pos >= 0x39 + PORT_MP_PICK_COLW - 4) ? 1 : 0;
-            const s32 i = col * PORT_MP_PICK_PERCOL + row;
-
-            if (row < PORT_MP_PICK_PERCOL && i < n)
-            {
-                port_mp_pick_hover = i;
-            }
-        }
-    }
-
-    if (joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON))
-    {
-        sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        if (tab_prev_highlight)
-        {
-            portMpPickLeave();
-            return;
-        }
-        if (port_mp_pick_hover == PORT_MP_PICK_CUSTOM_CELL)
-        {   /* Custom: the saved sets */
-            portWsetListOpen();
-            return;
-        }
-        if (port_mp_pick_hover == PORT_MP_PICK_RANDOM_CELL || port_mp_pick_hover == PORT_MP_PICK_RANDSET_CELL)
-        {   /* rolled at every match's stage load (mp_weapon.c portMpWeaponRoll) */
-            setMPWeaponSet((port_mp_pick_hover == PORT_MP_PICK_RANDOM_CELL) ? 15 : 16);
-            portWsetSetCurrent("");
-            portMpPickLeave();
-            return;
-        }
-        if (port_mp_pick_hover >= 0)
-        {
-            if (port_mp_pick == PORT_MP_PICK_LENGTH)
-            {
-                game_length = port_mp_pick_hover;
-                portMpLimFromLength(game_length);
-            }
-            else
-            {
-                setMPWeaponSet(port_mp_pick_hover);
-                portWsetSetCurrent("");   /* a built-in set: no custom one in force */
-            }
-            portMpPickLeave();
-            return;
-        }
-    }
-    else if (joyGetButtonsPressedThisFrame(PLAYER_1, B_BUTTON))
-    {
-        sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
-        portMpPickLeave();
-        return;
-    }
-
-    disable_all_switches(walletinst[0]);
-    set_item_visibility_in_objinstance(walletinst[0], SW_TABS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_PAPER, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_OHMSS, 1);
-    set_item_visibility_in_objinstance(walletinst[0], SW_CLASSIFIED, 1);
-    frontUpdateControlStickPosition();
-}
-
-static Gfx *portMpPickConstruct(Gfx *DL)
-{
-    const s32 n = portMpPickCount();
-
-    if (port_mp_pick == PORT_MP_PICK_CUSTOM || port_mp_pick == PORT_MP_PICK_EDIT)
-    {
-        return portWsetConstruct(DL);
-    }
-    if (port_mp_pick >= PORT_MP_PICK_LIMITS)
-    {
-        return portLimConstruct(DL);
-    }
-    /* the bar sits on the row under the cursor, else on the value in force */
-    const s32 lit = (port_mp_pick_hover >= 0) ? port_mp_pick_hover : portMpPickCurrent();
-    s32 x;
-    s32 y;
-    s32 i;
-    s32 h;
-    s32 w;
-    u8 *text;
-
-    DL = viSetFillColor(DL, 0, 0, 0);
-    DL = viFillScreen(DL);
-    DL = frontSetupMenuBackground(DL);
-    DL = microcode_constructor(DL);
-
-    /* two whole getStringID calls: the macro does not parenthesise its slot,
-     * so a ?: inside it binds to the bank's + and drops the bank */
-    text = langGet((port_mp_pick == PORT_MP_PICK_LENGTH) ? getStringID(LTITLE, TITLE_STR_80_GAMELENGTH)
-                                                         : getStringID(LTITLE, TITLE_STR_81_WEAPONS));
-    x = 0x37;
-    y = 0x66;
-    DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-
-    for (i = (port_mp_pick == PORT_MP_PICK_WEAPONS) ? -1 : 0; i < n + ((port_mp_pick == PORT_MP_PICK_WEAPONS) ? 2 : 0); i++)
-    {
-        /* i = -1: the Weapons list's Custom row, lit while a custom set is in force;
-         * i = n, n+1: Random and Random Set */
-        const s32 cell = (i < 0) ? PORT_MP_PICK_CUSTOM_CELL : (i == n) ? PORT_MP_PICK_RANDOM_CELL
-                       : (i == n + 1) ? PORT_MP_PICK_RANDSET_CELL : i;
-        const s32 islit = (port_mp_pick == PORT_MP_PICK_WEAPONS)
-                        ? ((port_mp_pick_hover >= 0) ? (cell == port_mp_pick_hover)
-                                                     : (portMpWeaponIsCustom() ? (cell == PORT_MP_PICK_CUSTOM_CELL)
-                                                        : (getMPWeaponSet() == 15) ? (cell == PORT_MP_PICK_RANDOM_CELL)
-                                                        : (getMPWeaponSet() == 16) ? (cell == PORT_MP_PICK_RANDSET_CELL)
-                                                        : (cell == getMPWeaponSet())))
-                        : (i == lit);
-
-        text = (i < 0) ? (u8 *) "Custom\n" : (i == n) ? (u8 *) "Random\n" : (i == n + 1) ? (u8 *) "Random Set\n"
-             : portMpPickText(i);
-        textMeasure(&h, &w, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-        if (port_mp_pick == PORT_MP_PICK_WEAPONS)
-        {
-            portMpWpnPos(cell, &x, &y);
-        }
-        else
-        {
-            portMpPickPos(i, &x, &y);
-        }
-        if (islit)
-        {
-            DL = microcode_constructor_related_to_menus(DL, x - 2, y - 1, x + w + 3, y + 0xE, 0x32);
-        }
-        DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-    }
-
-    DL = frontAddPreviousTabText(DL);
-    DL = frontDrawCursor(DL);
-    return DL;
-}
 #endif
+
 
 
 
@@ -15837,13 +8433,6 @@ void interface_menu13_mpscenario(void)
     s32 scenarioid;
     s32 i;
 
-#ifndef TARGET_N64
-    if (port_mp_pick != PORT_MP_PICK_SCENARIO)
-    {
-        portMpPickInterface();   /* Game Length / Weapons list (above) */
-        return;
-    }
-#endif
     isTeam = FALSE;
     viSetFovY(FOV_Y_F);
     viSetAspect(ASPECT_RATIO_SD);
@@ -15864,11 +8453,7 @@ void interface_menu13_mpscenario(void)
         {
             dword_CODE_bss_80069780 = SCENARIO_YOLT;
 
-#ifndef TARGET_N64
-            for (i = PORT_SCEN_LISTED - 1; i != 0; i--)   /* no team scenarios */
-#else
             for (i = 7; i != 0; i--)
-#endif
             {
                 if (
                     (s32)cursor_v_pos  >=  (0x83 + (-i * -0x16))
@@ -15947,12 +8532,6 @@ Gfx * constructor_menu13_mpscenario(Gfx *DL)
     u8 *text;
     s32 var_s3;
 
-#ifndef TARGET_N64
-    if (port_mp_pick != PORT_MP_PICK_SCENARIO)
-    {
-        return portMpPickConstruct(DL);   /* Game Length / Weapons list */
-    }
-#endif
 
     DL = viSetFillColor(DL,0,0,0);
     DL = viFillScreen(DL);
@@ -15969,11 +8548,7 @@ Gfx * constructor_menu13_mpscenario(Gfx *DL)
     y = 0x66;
     DL = frontPrintText(DL, &x, &y, text, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
 
-#ifndef TARGET_N64
-    for (i = 0; i < PORT_SCEN_LISTED; i++)   /* no team scenarios: teams are on Game Limits */
-#else
     for (i = 0; i < 8; i++)
-#endif
     {
         var_s3 = 0xff;
 
@@ -16066,7 +8641,7 @@ void interface_menu14_mpteams(void)
      * no back here; needed for the mouse-back B injection in menu_init). */
     if (joyGetButtonsPressedThisFrame(0, B_BUTTON))
     {
-        portTeamsLeave();   /* MP setup, or Limits if it came from there */
+        frontChangeMenu(MENU_MP_OPTIONS, FALSE);
         sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
     }
     else
@@ -16178,11 +8753,7 @@ void interface_menu14_mpteams(void)
             }
         }
 
-#ifndef TARGET_N64
-        portTeamsLeave();
-#else
         frontChangeMenu(MENU_MP_OPTIONS, 0);
-#endif
         sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, DOOR_METAL_CLOSE2_SFX, NULL);
     }
 }
@@ -17248,10 +9819,9 @@ Gfx *constructor_menu0D_missioncomplete(Gfx *DL)
  * earned, so they stay off Rare's list and a mission run with one on goes
  * unrecorded. */
 static const s32 port_cheat_ids[] = { CHEAT_LINEMODE, CHEAT_PORT_SNIPER_ROCKET, CHEAT_PORT_ENEMY_FF, CHEAT_PORT_UNLOCK_DOORS };
-static const char *const port_cheat_names[] = { NULL /* Rare's string */, "Sniper/Rocket\n", "Enemy FF\n", "Unlock Doors\n" };
 #define PORT_CHEAT_COUNT ((s32)(sizeof(port_cheat_ids) / sizeof(port_cheat_ids[0])))
-static s32 port_cheat_tab;   /* the sheet shows the PORT list */
 
+/* the port's own cheats: never earned, so never dropped as unearned */
 static s32 portCheatOnPortTab(s32 cheat)
 {
     s32 k;
@@ -17266,20 +9836,12 @@ static s32 portCheatOnPortTab(s32 cheat)
     return FALSE;
 }
 
-static char *portCheatName(s32 k)
-{
-    return (port_cheat_names[k] != NULL) ? (char *) port_cheat_names[k]
-                                         : (char *) cheatGetMenuTextPointer(port_cheat_ids[k]);
-}
 #endif
 
 void init_menu15_cheat(void)
 {
     int i;
 
-#ifndef TARGET_N64
-    port_cheat_tab = FALSE;
-#endif
 
     tab_start_selected = FALSE;
     tab_next_selected = FALSE;
@@ -17352,24 +9914,6 @@ void interface_menu15_cheat(void)
         {
             tab_prev_highlight = 1;
         }
-#ifndef TARGET_N64
-        else if (frontCheckCursorOnStartTab())
-        {
-            tab_start_highlight = 1;
-            cheathighlighted = -1;   /* no row lit under the tab (Rare's draw tests only PREVIOUS) */
-        }
-        else if (port_cheat_tab)
-        {   /* one column, Rare's pitch; above the first row is the first */
-            for (i = PORT_CHEAT_COUNT - 1; i >= 0; i--)
-            {
-                if ((s32) cursor_v_pos >= (i * 0x14) + 0x35)
-                {
-                    cheathighlighted = i;
-                    break;
-                }
-            }
-        }
-#endif
         else
         {
             if (totalunlockedcheats >= 0xD)
@@ -17412,13 +9956,6 @@ void interface_menu15_cheat(void)
         {
             tab_prev_selected = 1;
         }
-#ifndef TARGET_N64
-        else if (tab_start_highlight != 0)
-        {
-            port_cheat_tab = !port_cheat_tab;
-            cheathighlighted = 0;
-        }
-#endif
         else
         {
             MP_menu_selected_option = 1;
@@ -17438,15 +9975,6 @@ void interface_menu15_cheat(void)
     set_item_visibility_in_objinstance(walletinst[0], SW_CLASSIFIED, 1);
     frontUpdateControlStickPosition();
 
-#ifndef TARGET_N64
-    if (tab_prev_selected && port_cheat_tab)
-    {   /* backing out of the PORT list returns to Rare's list */
-        port_cheat_tab = FALSE;
-        tab_prev_selected = FALSE;
-        cheathighlighted = 0;
-        return;
-    }
-#endif
 
     if (tab_prev_selected)
     {
@@ -17457,14 +9985,6 @@ void interface_menu15_cheat(void)
 
     if (MP_menu_selected_option)
     {
-#ifndef TARGET_N64
-    if (port_cheat_tab)
-    {
-        i = port_cheat_ids[cheathighlighted];
-        g_CheatActivated[i] = 1 - g_CheatActivated[i];
-        return;
-    }
-#endif
     i = arrayUnlockedCheats[cheathighlighted];
         g_CheatActivated[i] = 1 - g_CheatActivated[i];
     }
@@ -17496,34 +10016,6 @@ Gfx * constructor_menu15_cheat(Gfx *DL)
     DL = frontSetupMenuBackground(DL);
     DL = microcode_constructor(DL);
 
-#ifndef TARGET_N64
-    if (port_cheat_tab)
-    {   /* Rare's first column, as drawn below */
-        for (var_fp = 0; var_fp < PORT_CHEAT_COUNT; var_fp++)
-        {
-            const s32 on = g_CheatActivated[port_cheat_ids[var_fp]];
-
-            temp_v0 = (u8 *) portCheatName(var_fp);
-            textMeasure(&sp80, &sp7C, temp_v0, ptrFontZurichBoldChars, ptrFontZurichBold, 0);
-            sp88 = 0x37;
-            sp84 = (var_fp * 0x14) + 0x35;
-            if ((var_fp == cheathighlighted) && !frontCheckCursorOnPreviousTab() && !frontCheckCursorOnStartTab())
-            {
-                DL = microcode_constructor_related_to_menus(DL, sp88 - 2, sp84 - 1, sp88 + sp7C + 5, sp84 + 0xE, 0x32);
-            }
-            DL = frontPrintText(DL, &sp88, &sp84, temp_v0, ptrFontZurichBoldChars, ptrFontZurichBold, 0xFF, viGetX(), viGetY(), 0, 0);
-
-            temp_v0 = langGet(on ? getStringID(LTITLE, TITLE_STR_115_ON) : getStringID(LTITLE, TITLE_STR_116_OFF));
-            sp88 = 0xB3;
-            sp84 = (var_fp * 0x14) + 0x35;
-            DL = frontPrintText(DL, &sp88, &sp84, temp_v0, ptrFontZurichBoldChars, ptrFontZurichBold, on ? 0xA00000FF : 0xFF, viGetX(), viGetY(), 0, 0);
-        }
-        DL = portAddTopTabText(DL, "CHEATS\n");
-        DL = frontAddPreviousTabText(DL);
-        DL = frontDrawCursor(DL);
-        return DL;
-    }
-#endif
 
     for (var_fp = 0; var_fp < ((totalunlockedcheats >= 0xD) ? 0xC : totalunlockedcheats); var_fp++)
     {
@@ -17577,9 +10069,6 @@ Gfx * constructor_menu15_cheat(Gfx *DL)
         }
     }
 
-#ifndef TARGET_N64
-    DL = portAddTopTabText(DL, "PORT\n");
-#endif
     DL = frontAddPreviousTabText(DL);
 
     DL = frontDrawCursor(DL);
@@ -17906,26 +10395,7 @@ s32 g_portCreditsSkipParade; /* bondview2.c: START during the credits - the stag
  */
 static void portCastParadeExit(void)
 {
-    printf("ge: credits: cast parade over (or skipped) -> %s\n",
-           port_credits_roll ? "the CREDITS sheet" : "the mission list");
     g_portCreditsSkipParade = FALSE;
-    if (port_credits_roll)
-    {   /* the "1997" tab, from the CREDITS sheet: back to the sheet. Rare's arm
-         * below lands on the mission list with the cursor on Cradle, which
-         * is right for somebody who just FINISHED Cradle and nonsense for
-         * somebody who has not picked a folder. */
-        port_credits_roll = FALSE;
-        full_actor_intro = 0;
-        port_sheet_kind = PORT_SHEET_CREDITS;
-        if (maybe_is_in_menu)
-        {   /* the parade's intro theme off, the folder music back, as Rare's
-             * arm gets from init_menu07 */
-            musicTrack1Play(M_FOLDERS);
-            maybe_is_in_menu = FALSE;
-        }
-        frontChangeMenu(MENU_PORT_SHEET, 1);
-        return;
-    }
     frontChangeMenu(MENU_MISSION_SELECT, 1);
     set_cursor_to_stage_solo(SP_LEVEL_CRADLE);
     full_actor_intro = 0;
@@ -18675,7 +11145,6 @@ static void portMenuHarnessTick(void)
             if (e[0] == 'f') target = MENU_MODE_SELECT;
             else if (e[0] == 'i') target = MENU_MISSION_SELECT;   /* GE_MENU=imissions: the solo mission grid */
             else if (e[0] == 's') target = MENU_FILE_SELECT;  /* GE_MENU=select: the Files screen */
-            else if (e[0] == 'o') target = MENU_PORT_OPTIONS; /* GE_MENU=options: the OPTIONS page */
             else if (e[0] == 'x')
             {   /* Multiplayer setup: GE_MENU=xsetup[2-4], xplayers[2-4] or
                  * xoptions, where the digit is the player count (default 2). */
@@ -18693,84 +11162,29 @@ static void portMenuHarnessTick(void)
                 {
                     target = MENU_MP_CONTROL_STYLE;
                 }
-                else if (e[1] == 'o')
-                {
-                    port_sheet_kind = PORT_SHEET_MPOPTS;
-                    target = MENU_PORT_SHEET;
-                }
-                else if (e[1] == 'c' || e[1] == 'e' || e[1] == 'n' || e[1] == 'l')
-                {   /* =xcustom: the Weapons list's Custom sets; =xedit: the first saved set's
-                     * editor; =xnew: a New Set draft; =xload: Custom with Load Set's list up */
-                    port_mp_pick = PORT_MP_PICK_WEAPONS;
-                    if (e[1] == 'n')
-                    {
-                        portWsetEditOpen("");
-                    }
-                    else if (e[1] == 'l')
-                    {
-                        portWsetListOpen();
-                        portWsetListOpenFor(PORT_WSET_LIST_LOAD);
-                    }
-                    else if (e[1] == 'c' || portWsetCount() == 0)
-                    {
-                        portWsetListOpen();
-                    }
-                    else
-                    {
-                        portWsetEditOpen(portWsetName(0));
-                    }
-                    target = MENU_MP_SCENARIO_SELECT;
+                else if (e[1] == 'c' && e[2] == 'h')
+                {   /* =xchar: the character select */
+                    target = MENU_MP_CHAR_SELECT;
                 }
                 else if (e[1] == 's' && e[2] == 't')
                 {   /* =xstage[2-4]: the arena grid */
                     target = MENU_MP_STAGE_SELECT;
                 }
+                else if (e[1] == 's' && e[2] == 'c')
+                {   /* =xscenario: the scenario list */
+                    target = MENU_MP_SCENARIO_SELECT;
+                }
+#ifdef __EMSCRIPTEN__
                 else if (e[1] == 'r')
                 {   /* =xroom: the setup's LOBBY page (online - with GE_CONCMD "net host ...") */
                     target = MENU_MP_OPTIONS;
                     portMpLobbyViewOpenPageInLobby();
                 }
-                else if (e[1] == 'm')
-                {   /* =xmlimits: the Game Limits screen; =xmlives: with Lives' drop-down up;
-                     * =xmsettings: Load / Save Settings */
-                    port_mp_pick = (e[2] == 's') ? PORT_MP_PICK_SETTINGS : PORT_MP_PICK_LIMITS;
-                    port_mp_pick_hover = -1;
-                    portMpSetRescan();
-                    if (e[2] == 'l' && e[3] == 'i' && e[4] == 'v')
-                    {
-                        portWsetListOpenFor(PORT_LIM_LIST_BASE + PORT_SCEN_LIVES);
-                    }
-                    target = MENU_MP_SCENARIO_SELECT;
-                }
-                else if (e[1] == 'l' || e[1] == 'w')
-                {   /* =xlength / =xweapons: the Game Length / Weapons lists */
-                    port_mp_pick = (e[1] == 'l') ? PORT_MP_PICK_LENGTH : PORT_MP_PICK_WEAPONS;
-                    port_mp_pick_hover = -1;
-                    target = MENU_MP_SCENARIO_SELECT;
-                }
+#endif
                 else
                 {
                     target = MENU_MP_OPTIONS;
                 }
-            }
-            else if (e[0] == 'g' || e[0] == 'd' || e[0] == 'c' || e[0] == 'p' || e[0] == 'a' || e[0] == 'v'
-                     || e[0] == 'h' || e[0] == 'm' || e[0] == 'b')
-            {   /* GE_MENU=gameplay|general|hud|graphics|control|display|video|audio|credits|player[1-4]
-                 * |mouse|pad|cgeneral|aiming (the last four are a player's control pages) */
-                extern s32 portMenuHarnessSheet(char first, char second);
-                const char *z = e;
-                char sec = e[1];
-
-                while (*z != '\0' && *z != ',') z++;   /* to the terminator or the ',N' tick
-                                                        * suffix */
-                if (z > e + 1 && z[-1] >= '1' && z[-1] <= '4')
-                {   /* GE_MENU=player2 - the player number is the LAST
-                     * character, not e[1] ('l'), which quietly gave
-                     * player 1 every time */
-                    sec = z[-1];
-                }
-                target = MENU_PORT_SHEET;
-                portMenuHarnessSheet(e[0], sec);
             }
             /* GE_MENU=port is gone with the Extended Options menu;
              * the settings live in the watch now and
@@ -19108,11 +11522,6 @@ void menu_init(void)
     { /* A mouse aim press (right button by default) acts as B, the "back",
        * in every frontend menu; pad and keyboard R are untouched. */
         extern s32 portMouseAimPressed(void);
-        extern s32 g_portWatchMouseOpen;
-        /* The watch's mouse layer mutes mouse-driven L/R while the watch is up;
-         * aborting a mission from the watch skipped the reset, leaving it muted
-         * in the frontend so mouse-back stopped working. */
-        g_portWatchMouseOpen = 0;
         if (portMouseAimPressed())
         {
             portJoyInjectPressed(PLAYER_1, B_BUTTON);
@@ -19227,10 +11636,6 @@ void menu_init(void)
             case MENU_GOLDENEYE_LOGO:         update_menu04_goldeneye();            break;
             case MENU_FILE_SELECT:            update_menu05_filesel();              break;
             case MENU_MODE_SELECT:            update_menu06_modesel();              break;
-#ifndef TARGET_N64
-            case MENU_PORT_OPTIONS:           update_menu1B_portoptions();          break;
-            case MENU_PORT_SHEET:             update_menu1C_portsheet();            break;
-#endif
             case MENU_MISSION_SELECT:         update_menu07_missionsel();           break;
             case MENU_DIFFICULTY:             update_menu08_difficulty();           break;
             case MENU_007_OPTIONS:            update_menu09_007options();           break;
@@ -19264,16 +11669,6 @@ void menu_init(void)
         current_menu = maybe_prev_menu;
         maybe_prev_menu = MENU_INVALID;
 
-#ifndef TARGET_N64
-        { /* EXTERNAL TEXTURES have an Options-only set (port_textures.c):
-           * the wallet's stamps and photo are one shared model, so the pool
-           * is swapped on the way in and out of the Options folder */
-            extern void portTexContextSet(s32 options);
-
-            portTexContextSet(current_menu == MENU_PORT_OPTIONS
-                              || (current_menu == MENU_PORT_SHEET && port_sheet_kind != PORT_SHEET_MPOPTS)); /* the MP sheet is the MP wallet's */
-        }
-#endif
         switch(current_menu) {
             case MENU_LEGAL_SCREEN:           init_menu00_legalscreen();            break;
             case MENU_NINTENDO_LOGO:          init_menu01_nintendo();               break;
@@ -19282,10 +11677,6 @@ void menu_init(void)
             case MENU_GOLDENEYE_LOGO:         init_menu04_goldeneyelogo();          break;
             case MENU_FILE_SELECT:            init_menu05_fileselect();             break;
             case MENU_MODE_SELECT:            init_menu06_modeselect();             break;
-#ifndef TARGET_N64
-            case MENU_PORT_OPTIONS:           init_menu1B_portoptions();            break;
-            case MENU_PORT_SHEET:             init_menu1C_portsheet();              break;
-#endif
             case MENU_MISSION_SELECT:         init_menu07_missionselect();          break;
             case MENU_DIFFICULTY:             init_menu08_difficultyselect();       break;
             case MENU_007_OPTIONS:            init_menu09_007difficultyselect();    break;
@@ -19344,13 +11735,19 @@ void menu_init(void)
     {   /* online lobby: the host's settings out, or in (port_mplobby.c); and
          * who left, with what follows from it (port_netpolicy.c) */
         portMpLobbyMenuTick();
-        portMpLobbyViewMenuTick();
+#ifdef __EMSCRIPTEN__
+        portMpLobbyViewMenuTick();   /* the browser's LOBBY page */
+#endif
         portNetPolicyMenuTick();
     }
     {   /* the overlay (F1, port_overlay.h): HOST / JOIN wait while a solo mission
          * runs; once it gets us into a lobby from the front menus, the game
          * goes to the multiplayer setup, as MULTIPLAYER > HOST / JOIN did */
         portOverlaySetSoloMission(current_menu == MENU_RUN_STAGE && !portNetMatchActive());
+        /* its GAME / PLAYER / SETTINGS changes apply here, between frames, and
+         * the rows it shows are read here */
+        portOverlayMenuTick(current_menu == MENU_RUN_STAGE,
+                            current_menu >= MENU_FILE_SELECT && current_menu <= MENU_BRIEFING);
         if (portOverlayTakeMpSetup()
             && current_menu >= MENU_FILE_SELECT && current_menu <= MENU_BRIEFING)
         {
@@ -19383,10 +11780,6 @@ void menu_init(void)
         case MENU_GOLDENEYE_LOGO:         interface_menu04_goldeneyelogo();         break;
         case MENU_FILE_SELECT:            interface_menu05_fileselect();            break;
         case MENU_MODE_SELECT:            interface_menu06_modesel();               break;
-#ifndef TARGET_N64
-        case MENU_PORT_OPTIONS:           interface_menu1B_portoptions();           break;
-        case MENU_PORT_SHEET:             interface_menu1C_portsheet();             break;
-#endif
         case MENU_MISSION_SELECT:         interface_menu07_missionsel();            break;
         case MENU_DIFFICULTY:             interface_menu08_difficulty();            break;
         case MENU_007_OPTIONS:            interface_menu09_007options();            break;
@@ -19412,9 +11805,6 @@ void menu_init(void)
 #endif
             if (interface_menu0B_runstage())
             {
-#ifndef TARGET_N64
-                port_credits_roll = FALSE;   /* a credits roll that ended here never reaches the cast parade */
-#endif
                 frontChangeMenu(MENU_LEGAL_SCREEN, 1);
             }
             else if (gamemode == GAMEMODE_MULTI)
@@ -19465,14 +11855,6 @@ Gfx * menu_jump_constructor_handler(Gfx *DL)
         case MENU_MODE_SELECT:
             DL = constructor_menu06_modesel(DL);
             break;
-#ifndef TARGET_N64
-        case MENU_PORT_OPTIONS:
-            DL = constructor_menu1B_portoptions(DL);
-            break;
-        case MENU_PORT_SHEET:
-            DL = constructor_menu1C_portsheet(DL);
-            break;
-#endif
         case MENU_MISSION_SELECT:
             DL = constructor_menu07_missionsel(DL);
             break;
@@ -19525,7 +11907,7 @@ Gfx * menu_jump_constructor_handler(Gfx *DL)
             DL = constructor_menu19_spectrum(DL);
             break;
     }
-#ifndef TARGET_N64
+#ifdef __EMSCRIPTEN__
     DL = portOskDraw(DL);   /* the keyboard, when one is up: over every screen */
 #endif
 

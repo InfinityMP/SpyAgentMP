@@ -564,6 +564,11 @@ s32 netSessionAllGuestsReady(void)
     return netSessionMemberCount() >= 2;
 }
 
+s32 netSessionChatCount(void)   /* every line so far: a change means new lines */
+{
+    return s.chatCount;
+}
+
 const char *netSessionChatLine(s32 newestFirst)
 {
     if (newestFirst < 0 || newestFirst >= NET_CHAT_LINES || newestFirst >= s.chatCount)

@@ -4458,13 +4458,6 @@ static void portPauseBoxTick(void)
     f32 dt = g_GlobalTimerDelta;
     s32 opening;
     static s32 was_opening = 0;
-#ifdef GE_VIDEO
-    if (st == WATCH_ANIMATION_0x0)
-    {
-        extern void portWatchMouseReset(void);
-        portWatchMouseReset();
-    }
-#endif
     opening = (st >= 1 && st <= 5) || st >= 9;
     /* Direction flip mid-travel (e.g. pause spam): the two directions use
      * different curves, so remap raw through the new curve's inverse to keep
@@ -6670,7 +6663,6 @@ void bondviewProcessInput(s8 stick_x, s8 stick_y, u16 buttons, u16 oldbuttons)
        * (the latch is consumed either way so it never fires later). */
         extern s32 portJoyPortWatchObjectivesPressed(s32 pad);
         extern void portWatchRequestPage(s32 page);
-        extern s32 portWatchModalBack(void);
         extern s32 get_is_ramrom_flag(void);
         extern void portRamromEscapeExit(const char *reason); /* ramromreplay.c */
         /* frozen camera (intro / cutscene / end-level): leave the press for
@@ -6706,7 +6698,6 @@ void bondviewProcessInput(s8 stick_x, s8 stick_y, u16 buttons, u16 oldbuttons)
             else if (g_CurrentPlayer->watch_animation_state == WATCH_ANIMATION_0x5)
             {
                 /* pressed again with the watch up: close it, like START does */
-                if (!portWatchModalBack())
                 {   /* a drop-down or an armed key capture eats the back press
                      * first, so it shuts the box rather than the whole watch */
                     set_open_close_solo_watch_menu_to1();
@@ -6756,7 +6747,6 @@ void bondviewProcessInput(s8 stick_x, s8 stick_y, u16 buttons, u16 oldbuttons)
             }
             else if (g_CurrentPlayer->watch_animation_state == WATCH_ANIMATION_0x5)
             {
-                if (!portWatchModalBack())
                 {   /* a drop-down or an armed key capture eats the back press
                      * first, so it shuts the box rather than the whole watch */
                     set_open_close_solo_watch_menu_to1();
@@ -13070,15 +13060,6 @@ blood_frame_held:;
 #ifndef TARGET_N64
     gdl = portPillarOverlayDraw(gdl);
     gdl = portDrawFpsCounter(gdl); /* over the pillars and bars */
-#endif
-#ifdef GE_VIDEO
-    if (g_CurrentPlayer->watch_animation_state == WATCH_ANIMATION_0x5 || g_CurrentPlayer->watch_animation_state == WATCH_ANIMATION_0xc)
-    {
-        /* WATCH MOUSE crosshair, last thing in the frame so the damage gauge
-         * and pillars don't cover it */
-        extern Gfx *portWatchMouseDraw(Gfx *gdl);
-        gdl = portWatchMouseDraw(gdl);
-    }
 #endif
     return currentPlayerDrawFade(gdl);
 }

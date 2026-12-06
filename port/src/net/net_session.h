@@ -71,6 +71,7 @@ s32 netSessionReady(void);
 s32 netSessionAllGuestsReady(void);      /* 2+ members, every guest READY */
 
 const char *netSessionChatLine(s32 newestFirst);   /* NULL past the history */
+s32 netSessionChatCount(void);                      /* lines so far */
 
 s32 netSessionLobbyCount(void);
 const NetLobbyEntry *netSessionLobby(s32 i);

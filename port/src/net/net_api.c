@@ -58,6 +58,7 @@ s32  portNetGetReady(void)              { return netSessionReady(); }
 s32  portNetAllReady(void)              { return netSessionAllGuestsReady(); }
 void portNetChatSend(const char *text)  { netSessionSay(text); }
 const char *portNetChatLine(s32 i)      { return netSessionChatLine(i); }
+s32  portNetChatCount(void)             { return netSessionChatCount(); }
 s32  portNetLobbyCount(void)            { return netSessionLobbyCount(); }
 s32  portNetLobbyListVersion(void)      { return netSessionLobbyListVersion(); }
 s32  portNetStatusVersion(void)         { return netSessionStatusVersion(); }

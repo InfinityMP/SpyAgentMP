@@ -68,6 +68,7 @@ s32  portNetAllReady(void);             /* every guest READY: the host may START
 
 void portNetChatSend(const char *text);
 const char *portNetChatLine(s32 newestFirst);
+s32 portNetChatCount(void);   /* lines so far (the HUD chat times each new one) */
 
 /* what happened to the lobby, for the game to act on (oldest first) */
 enum

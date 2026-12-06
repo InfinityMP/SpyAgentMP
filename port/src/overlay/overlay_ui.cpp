@@ -1,37 +1,80 @@
 /**
  * overlay_ui.cpp - the overlay's pages, drawn as an MI6 dossier (render
- * thread; reads the bridge's snapshot, sends commands through it).
+ * thread; reads the bridge's snapshot and model, sends commands through it).
  *
- *   ONLINE   the agent card (name, network), then one of:
- *            FIND   the room list (LAN + online), join by address
- *            HOST   open a room, listed online or not
- *            CONNECTING / the lobby: roster, READY / START, comms (chat)
+ *   CONNECTION  the agent card, then: FIND (rooms, LAN + online, an address),
+ *               HOST (open a room), LOCAL (split screen); in a room: the roster,
+ *               READY / START, comms
+ *   GAME        the match: scenario, arena, limits, weapons, teams, health,
+ *               the rules and the cheats. The host (or offline) edits; guests read
+ *   PLAYER      name, character (the portraits are the cart's own), the
+ *               player's aiming and sight options
+ *   SETTINGS    the port's settings, page by page
+ *
+ * Tabs change with LB / RB (Q / E, Ctrl+Tab); SETTINGS' pages with LT / RT (Z / C).
+ * Every prompt shows the glyph of the device in use (ov_pads.h).
+ * A row's value changes with left / right, or a click opens its list.
  */
 #include <float.h>
 #include <math.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "../../fast3d/glad/glad.h"
 #include "imgui.h"
+#include "imgui_internal.h"   /* SetKeyOwner, NavMoveRequestTryWrapping */
 #include "port_net.h"
 #include "port_overlay.h"
 #include "ov_bridge.h"
+#include "ov_kit.h"
+#include "ov_osk.h"
 #include "overlay_theme.h"
 
 using namespace ov;
 
 namespace {
 
-int gPage = PORT_OVERLAY_PAGE_FIND;
+const char *const kTabs[PORT_OVERLAY_TAB_COUNT] = { "CONNECTION", "GAME", "PLAYER", "SETTINGS" };
+enum { PAGE_FIND = PORT_OVERLAY_PAGE_FIND, PAGE_HOST = PORT_OVERLAY_PAGE_HOST, PAGE_LOCAL };
+
+int gTab = PORT_OVERLAY_TAB_CONNECTION;
+int gPage = PAGE_FIND;
+int gSetCat;
 char gName[24];
 char gRoomName[32];
 char gAddress[64];
 char gChat[OV_TEXT_MAX];
 bool gWantRefresh = true;
 double gLastRefresh = -100.0;
-int gSeenListVersion = -1;
 bool gAsked;                 /* we sent HOST / JOIN and are waiting */
 bool gFocusChat;
+bool gPicking;               /* PLAYER: the character picker is up */
+/* a focused row that steps its value with left / right keeps those keys from
+ * the navigation, which would otherwise also jump to the next column */
+void claimLeftRight()
+{
+    if (!ImGui::IsItemFocused())
+        return;
+    const ImGuiID id = ImGui::GetItemID();
+    static const ImGuiKey keys[] = { ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_LeftArrow, ImGuiKey_RightArrow };
+    for (ImGuiKey k : keys)
+        ImGui::SetKeyOwner(k, id);
+}
+
+bool gPickerFocus;
+bool gWsetEdit;               /* GAME: the custom weapon set's page is up */
+char gWsetName[32];
+int gQuitAsk = -1;            /* the QUIT popup's id */
+
+OvModel gModel;              /* big: one copy, refreshed when the sim side changes it */
+int gModelVersion;
+
+/* Rare draws the portraits 35 x 42 per tile (front.c, the character select): 5:6 */
+const float kPhotoTall = 42.0f / 35.0f;
+
+GLuint gPhotoTex[OV_PHOTOS];
+bool gPhotosUp;
 
 void send(int type, int arg = 0, const char *text = nullptr)
 {
@@ -43,6 +86,63 @@ void send(int type, int arg = 0, const char *text = nullptr)
         snprintf(c.text, sizeof(c.text), "%s", text);
     }
     ovBridgePush(&c);
+}
+
+/* ---- portraits ------------------------------------------------------------------------------ */
+
+void uploadPhotos()
+{
+    const OvPhoto *ph = nullptr;
+    if (gPhotosUp || !ovPhotosGet(&ph))
+    {
+        return;
+    }
+    GLint bound = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    for (int i = 0; i < OV_PHOTOS; i++)
+    {
+        if (ph[i].rgba == nullptr)
+        {
+            continue;
+        }
+        glGenTextures(1, &gPhotoTex[i]);
+        glBindTexture(GL_TEXTURE_2D, gPhotoTex[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ph[i].w, ph[i].h, 0, GL_RGBA, GL_UNSIGNED_BYTE, ph[i].rgba);
+    }
+    glBindTexture(GL_TEXTURE_2D, (GLuint) bound);
+    gPhotosUp = true;
+}
+
+/* the dossier photo: a print with a white border; the "who?" card until the
+ * portraits are in */
+void photo(ImDrawList *dl, ImVec2 p, ImVec2 size, int ph, bool lit = false)
+{
+    const ImVec2 b(p.x + size.x, p.y + size.y);
+    const float m = size.x * 0.05f;
+    dl->AddRectFilled(ImVec2(p.x + S(4), p.y + S(5)), ImVec2(b.x + S(4), b.y + S(5)), IM_COL32(0, 0, 0, 60));
+    dl->AddRectFilled(p, b, IM_COL32(244, 242, 234, 255));
+    const ImVec2 ip(p.x + m, p.y + m), ib(b.x - m, b.y - m);
+    if (ph >= 0 && ph < OV_PHOTOS && gPhotoTex[ph] != 0)
+    {
+        /* the prints are greyscale; warm them a touch, as old photographs */
+        dl->AddImage(ImTextureRef((ImTextureID) (intptr_t) gPhotoTex[ph]), ip, ib, ImVec2(0, 0), ImVec2(1, 1),
+                     IM_COL32(255, 246, 226, 255));
+    }
+    else
+    {
+        dl->AddRectFilledMultiColor(ip, ib, IM_COL32(150, 150, 146, 255), IM_COL32(150, 150, 146, 255),
+                                    IM_COL32(96, 96, 92, 255), IM_COL32(96, 96, 92, 255));
+        const ImVec2 ts = fontUi->CalcTextSizeA(size.x * 0.4f, FLT_MAX, 0, "?");
+        dl->AddText(fontUi, size.x * 0.4f, ImVec2((ip.x + ib.x - ts.x) * 0.5f, (ip.y + ib.y - ts.y) * 0.5f), IM_COL32(40, 40, 40, 255), "?");
+    }
+    if (lit)
+    {
+        dl->AddRect(ImVec2(p.x - S(3), p.y - S(3)), ImVec2(b.x + S(3), b.y + S(3)), STAMP, 0, 0, S(3));
+    }
 }
 
 /* ---- drawing helpers -------------------------------------------------------------------- */
@@ -75,6 +175,20 @@ void heading(const char *text)
     const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y + S(2)), ImVec2(a.x + S(64), b.y + S(2)), GOLD, S(3));
     ImGui::Dummy(ImVec2(0, S(6)));
+}
+
+void section(const char *text)
+{
+    ImGui::Dummy(ImVec2(0, S(6)));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(GOLD));
+    ImGui::PushFont(fontUi, S(20));
+    ImGui::TextUnformatted(text);
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(a.x, b.y + S(1)), ImVec2(a.x + ImGui::GetContentRegionAvail().x, b.y + S(1)),
+                                        IM_COL32(196, 154, 36, 110), S(1));
+    ImGui::Dummy(ImVec2(0, S(2)));
 }
 
 void typed(const char *fmt, ...) IM_FMTARGS(1);
@@ -117,42 +231,16 @@ bool plainButton(const char *text, bool enabled = true)
 }
 
 /* a manila tab on the folder's top edge */
-bool folderTab(ImDrawList *dl, ImVec2 pos, float w, float h, const char *text, bool active)
+void folderTab(ImDrawList *dl, ImVec2 pos, float w, float h, const char *text)
 {
     const ImVec2 b(pos.x + w, pos.y + h);
     const float slant = h * 0.45f;
-    dl->AddQuadFilled(ImVec2(pos.x, b.y), ImVec2(pos.x + slant, pos.y), ImVec2(b.x - slant, pos.y), b,
-                      active ? PAPER : PAPER_DK);
+    dl->AddQuadFilled(ImVec2(pos.x, b.y), ImVec2(pos.x + slant, pos.y), ImVec2(b.x - slant, pos.y), b, PAPER);
     dl->AddLine(ImVec2(pos.x, b.y), ImVec2(pos.x + slant, pos.y), PAPER_EDGE, S(2));
     dl->AddLine(ImVec2(pos.x + slant, pos.y), ImVec2(b.x - slant, pos.y), PAPER_EDGE, S(2));
     dl->AddLine(ImVec2(b.x - slant, pos.y), b, PAPER_EDGE, S(2));
     const ImVec2 ts = fontUi->CalcTextSizeA(S(22), FLT_MAX, 0, text);
-    dl->AddText(fontUi, S(22), ImVec2(pos.x + (w - ts.x) * 0.5f, pos.y + (h - ts.y) * 0.55f), active ? INK : INK_DIM, text);
-    ImGui::SetCursorScreenPos(pos);
-    ImGui::PushID(text);
-    const bool hit = ImGui::InvisibleButton("tab", ImVec2(w, h));
-    ImGui::PopID();
-    return hit;
-}
-
-/* the agent's ID photo: GE's are of the actors, so a silhouette stands in */
-void mugshot(ImDrawList *dl, ImVec2 p, ImVec2 size)
-{
-    const ImVec2 b(p.x + size.x, p.y + size.y);
-    dl->AddRectFilled(ImVec2(p.x - S(6), p.y - S(6)), ImVec2(b.x + S(6), b.y + S(6)), IM_COL32(244, 242, 234, 255));
-    dl->AddRectFilledMultiColor(p, b, IM_COL32(150, 150, 146, 255), IM_COL32(150, 150, 146, 255),
-                                IM_COL32(96, 96, 92, 255), IM_COL32(96, 96, 92, 255));
-    const ImU32 sil = IM_COL32(34, 34, 34, 255);
-    const ImVec2 head(p.x + size.x * 0.5f, p.y + size.y * 0.38f);
-    dl->AddCircleFilled(head, size.x * 0.20f, sil, 32);
-    dl->AddRectFilled(ImVec2(head.x - size.x * 0.08f, head.y + size.x * 0.12f), ImVec2(head.x + size.x * 0.08f, head.y + size.x * 0.30f), sil);
-    dl->PathArcTo(ImVec2(head.x, b.y + size.y * 0.02f), size.x * 0.44f, 3.14159265f, 6.2831853f, 32);
-    dl->PathFillConvex(sil);
-    /* a white tie knot and collar, as the dossier photos all wear a tux */
-    dl->AddTriangleFilled(ImVec2(head.x - size.x * 0.10f, b.y - size.y * 0.30f), ImVec2(head.x + size.x * 0.10f, b.y - size.y * 0.30f),
-                          ImVec2(head.x, b.y - size.y * 0.12f), IM_COL32(236, 236, 230, 255));
-    dl->AddTriangleFilled(ImVec2(head.x - size.x * 0.07f, b.y - size.y * 0.28f), ImVec2(head.x + size.x * 0.07f, b.y - size.y * 0.28f),
-                          ImVec2(head.x, b.y - size.y * 0.22f), sil);
+    dl->AddText(fontUi, S(22), ImVec2(pos.x + (w - ts.x) * 0.5f, pos.y + (h - ts.y) * 0.55f), INK, text);
 }
 
 const char *linkText(const OvMember &m, char *buf, size_t cap)
@@ -170,17 +258,152 @@ const char *linkText(const OvMember &m, char *buf, size_t cap)
     return kind;
 }
 
-/* ---- pages -------------------------------------------------------------------------------- */
-
-void agentCard(const OvSnapshot &s, float width)
+/* the portrait for this machine's character (-1 = the slot's default: Bond) */
+int myPhoto()
 {
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec2 photo(width * 0.78f, width * 0.92f);
-    mugshot(dl, ImVec2(p.x + S(6), p.y + S(6)), photo);
-    ImGui::Dummy(ImVec2(width, photo.y + S(22)));
+    const int c = gModel.playerChar;
+    for (int i = 0; i < gModel.charCount; i++)
+    {
+        if (gModel.chars[i].c == c)
+        {
+            return gModel.chars[i].photo;
+        }
+    }
+    return c < 0 ? 0 : 14;
+}
 
-    label("AGENT");
+const char *myCharName()
+{
+    const int c = gModel.playerChar;
+    for (int i = 0; i < gModel.charCount; i++)
+    {
+        if (gModel.chars[i].c == c)
+        {
+            return gModel.chars[i].name;
+        }
+    }
+    return "Default";
+}
+
+/* ---- a setting row: LABEL ............ <  VALUE  > ---------------------------------------- */
+
+struct RowResult
+{
+    int step = 0;        /* -1 / +1 */
+    int pick = -1;       /* a choice index from the list */
+    bool focused = false;
+};
+
+RowResult choiceRow(const PortMpOvRow &r, bool editable, float width)
+{
+    RowResult res;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float h = S(38);
+    const ImVec2 a = ImGui::GetCursorScreenPos();
+    const ImVec2 b(a.x + width, a.y + h);
+    const bool canEdit = editable && !r.locked && r.count != 0;
+
+    ImGui::PushID(r.key);
+    ImGui::BeginDisabled(!canEdit && false);
+    const bool clicked = ImGui::InvisibleButton("row", ImVec2(width, h), ImGuiButtonFlags_EnableNav);
+    ImGui::EndDisabled();
+    if (canEdit)
+        claimLeftRight();
+    const bool hov = ImGui::IsItemHovered();
+    res.focused = ImGui::IsItemFocused() || hov;
+    const bool lit = ImGui::IsItemFocused() || hov;
+
+    if (lit)
+    {
+        dl->AddRectFilled(a, b, alpha(STAMP, 0.08f));
+        dl->AddRectFilled(a, ImVec2(a.x + S(4), b.y), STAMP);
+    }
+    const ImU32 ink = canEdit ? INK : INK_DIM;
+    const ImVec2 ls = fontUi->CalcTextSizeA(S(21), FLT_MAX, 0, r.label);
+    dl->AddText(fontUi, S(21), ImVec2(a.x + S(14), a.y + (h - ls.y) * 0.5f), ink, r.label);
+
+    const char *value = r.value[0] != '\0' ? r.value : "-";
+    const ImVec2 vs = fontType->CalcTextSizeA(S(20), FLT_MAX, 0, value);
+    const float arrowW = S(26);
+    const float vRight = b.x - (canEdit ? arrowW : S(10));
+    dl->AddText(fontType, S(20), ImVec2(vRight - vs.x - (canEdit ? S(6) : 0), a.y + (h - vs.y) * 0.5f), ink, value);
+    if (canEdit)
+    {
+        const float cy = a.y + h * 0.5f, t = S(6);
+        const float lx = vRight - vs.x - S(6) - arrowW * 0.6f;
+        const float rx = b.x - arrowW * 0.5f;
+        const ImU32 ac = lit ? STAMP : alpha(INK, 0.5f);
+        dl->AddTriangleFilled(ImVec2(lx - t, cy), ImVec2(lx + t * 0.6f, cy - t), ImVec2(lx + t * 0.6f, cy + t), ac);
+        dl->AddTriangleFilled(ImVec2(rx + t, cy), ImVec2(rx - t * 0.6f, cy - t), ImVec2(rx - t * 0.6f, cy + t), ac);
+
+        if (clicked)
+        {
+            const float mx = ImGui::GetIO().MousePos.x;
+            if (mx >= b.x - arrowW - S(6))
+                res.step = 1;
+            else if (mx >= lx - arrowW * 0.5f && mx <= lx + arrowW * 0.5f)
+                res.step = -1;
+            else if (r.count > 0 && !ImGui::GetIO().NavActive)
+                ImGui::OpenPopup("choices");
+            else
+                res.step = 1;   /* A on a pad: the next value */
+        }
+        if (ImGui::IsItemFocused() && !ImGui::IsAnyItemActive())
+        {
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft))
+                res.step = -1;
+            else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight))
+                res.step = 1;
+        }
+    }
+    else if (r.locked && lit)
+    {
+        const char *why = "FIXED";
+        const ImVec2 ws = fontUi->CalcTextSizeA(S(15), FLT_MAX, 0, why);
+        dl->AddText(fontUi, S(15), ImVec2(vRight - vs.x - ws.x - S(16), a.y + (h - ws.y) * 0.5f), alpha(STAMP, 0.7f), why);
+    }
+
+    ImGui::SetNextWindowPos(ImVec2(b.x - S(320), b.y), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(S(320), 0), ImVec2(S(420), S(480)));
+    if (ImGui::BeginPopup("choices"))
+    {
+        ImGui::PushFont(fontType, S(20));
+        for (int k = 0; k < r.count; k++)
+        {
+            ImGui::PushID(k);
+            if (ImGui::Selectable(r.choice[k], k == r.cur))
+            {
+                res.pick = k;
+            }
+            if (k == r.cur && ImGui::IsWindowAppearing())
+            {
+                ImGui::SetScrollHereY(0.5f);
+            }
+            ImGui::PopID();
+        }
+        ImGui::PopFont();
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    dl->AddLine(ImVec2(a.x, b.y), b, alpha(INK, 0.10f), S(1));
+    return res;
+}
+
+/* a list row's step: the neighbouring choice, wrapping */
+int stepChoice(const PortMpOvRow &r, int dir)
+{
+    if (r.count <= 0)
+    {
+        return -1;
+    }
+    const int cur = r.cur < 0 ? 0 : r.cur;
+    return (cur + dir + r.count) % r.count;
+}
+
+/* ---- CONNECTION ----------------------------------------------------------------------------- */
+
+void nameField(const OvSnapshot &s, float width)
+{
     if (!ImGui::IsAnyItemActive() || gName[0] == '\0')
     {
         static char last[24];
@@ -194,12 +417,27 @@ void agentCard(const OvSnapshot &s, float width)
     ImGui::SetNextItemWidth(width);
     ImGui::BeginDisabled(s.inLobby);
     ImGui::InputText("##agent", gName, sizeof(gName), ImGuiInputTextFlags_CharsNoBlank | ImGuiInputTextFlags_AutoSelectAll);
-    if (ImGui::IsItemDeactivatedAfterEdit() && gName[0] != '\0')
+    const bool typed = ImGui::IsItemDeactivatedAfterEdit();
+    if ((oskField("AGENT NAME", gName, sizeof(gName), OSK_NAME) || typed) && gName[0] != '\0')
     {
         send(OV_CMD_NAME, 0, gName);
     }
     ImGui::EndDisabled();
     ImGui::PopFont();
+}
+
+void agentCard(const OvSnapshot &s, float width)
+{
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ImVec2 size(width * 0.8f, width * 0.8f * kPhotoTall);
+    photo(dl, ImVec2(p.x + S(6), p.y + S(6)), size, myPhoto());
+    ImGui::Dummy(ImVec2(width, size.y + S(18)));
+    typed("%s", myCharName());
+    ImGui::Dummy(ImVec2(0, S(6)));
+
+    label("AGENT");
+    nameField(s, width);
     ImGui::Dummy(ImVec2(0, S(8)));
 
     label("ONLINE ROOMS");
@@ -288,7 +526,7 @@ void findPage(const OvSnapshot &s, float width, float height)
     {
         const ImVec2 p = ImGui::GetItemRectMin();
         ImGui::GetWindowDrawList()->AddText(fontType, S(20), ImVec2(p.x + S(14), p.y + S(56)), INK_DIM,
-                                            s.searching ? "SEARCHING THE AIRWAVES..." : "NO OPERATIONS UNDER WAY. OPEN ONE ON THE HOST TAB.");
+                                            s.searching ? "SEARCHING THE AIRWAVES..." : "NO OPERATIONS UNDER WAY. HOST ONE, OR PLAY LOCAL.");
     }
 
     ImGui::Dummy(ImVec2(0, S(8)));
@@ -296,7 +534,8 @@ void findPage(const OvSnapshot &s, float width, float height)
     ImGui::PushFont(fontType, 0.0f);
     ImGui::SetNextItemWidth(width - S(130));
     const bool enter = ImGui::InputTextWithHint("##addr", "192.168.1.20", gAddress, sizeof(gAddress),
-                                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank);
+                                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsNoBlank)
+                      || oskField("THE HOST'S ADDRESS", gAddress, sizeof(gAddress), OSK_HOSTPORT);
     ImGui::PopFont();
     ImGui::SameLine();
     if ((plainButton("CONNECT", gAddress[0] != '\0') || (enter && gAddress[0] != '\0')))
@@ -317,6 +556,7 @@ void hostPage(const OvSnapshot &s, float width)
     ImGui::PushFont(fontType, S(24));
     ImGui::SetNextItemWidth(width * 0.7f);
     ImGui::InputText("##room", gRoomName, sizeof(gRoomName));
+    oskField("OPERATION NAME", gRoomName, sizeof(gRoomName));
     ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, S(10)));
 
@@ -347,8 +587,34 @@ void hostPage(const OvSnapshot &s, float width)
     }
     ImGui::Dummy(ImVec2(0, S(10)));
     ImGui::PushTextWrapPos(width);
-    label("The arena, scenario and weapons are chosen in the game's multiplayer setup, which opens behind this dossier.");
+    label("The scenario, arena and weapons are on the GAME tab: set them while the agents arrive.");
     ImGui::PopTextWrapPos();
+}
+
+void localPage(const OvSnapshot &s, float width)
+{
+    heading("LOCAL OPERATION");
+    ImGui::PushTextWrapPos(width);
+    typed("%s", "Split screen on this machine, two to four controllers, as the cartridge plays it.");
+    ImGui::PopTextWrapPos();
+    ImGui::Dummy(ImVec2(0, S(18)));
+    const bool can = gModel.localAvailable && gModel.frontMenus && !s.soloMission;
+    if (!gModel.localAvailable)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(STAMP));
+        typed("CONNECT A SECOND CONTROLLER.");
+        ImGui::PopStyleColor();
+    }
+    else if (!gModel.frontMenus)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(STAMP));
+        typed("RETURN TO THE FOLDERS FIRST.");
+        ImGui::PopStyleColor();
+    }
+    if (stampButton("TO THE SETUP", can))
+    {
+        send(OV_CMD_LOCAL);
+    }
 }
 
 void connectingPage(const OvSnapshot &s)
@@ -374,7 +640,7 @@ void lobbyPage(const OvSnapshot &s, float width, float height)
     char title[64];
     snprintf(title, sizeof(title), "OPERATION: %s", s.lobbyName);
     heading(title);
-    label(s.isHost ? "YOU ARE THE HOST" : "HOSTED BY ANOTHER AGENT");
+    label(s.isHost ? "YOU ARE THE HOST  -  THE MATCH IS SET ON THE GAME TAB" : "HOSTED BY ANOTHER AGENT  -  THE MATCH IS ON THE GAME TAB");
 
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH
                              | ImGuiTableFlags_SizingStretchProp;
@@ -469,7 +735,8 @@ void lobbyPage(const OvSnapshot &s, float width, float height)
         ImGui::SetKeyboardFocusHere();
         gFocusChat = false;
     }
-    const bool enter = ImGui::InputTextWithHint("##say", "type a message", gChat, sizeof(gChat), ImGuiInputTextFlags_EnterReturnsTrue);
+    const bool enter = ImGui::InputTextWithHint("##say", "type a message", gChat, sizeof(gChat), ImGuiInputTextFlags_EnterReturnsTrue)
+                    || oskField("COMMS", gChat, sizeof(gChat));
     ImGui::PopFont();
     ImGui::SameLine();
     if ((plainButton("SEND", gChat[0] != '\0') || enter) && gChat[0] != '\0')
@@ -480,12 +747,580 @@ void lobbyPage(const OvSnapshot &s, float width, float height)
     }
 }
 
+void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
+{
+    const float cardW = S(250);
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginGroup();
+    agentCard(s, cardW);
+    ImGui::EndGroup();
+
+    const float rightX = at.x + cardW + S(50);
+    const float rightW = at.x + w - rightX;
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(rightX - S(26), at.y), ImVec2(rightX - S(26), at.y + h), IM_COL32(38, 32, 22, 50), S(2));
+
+    ImGui::SetCursorScreenPos(ImVec2(rightX, at.y));
+    ImGui::BeginChild("page", ImVec2(rightW, h), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    if (s.inLobby)
+    {
+        lobbyPage(s, rightW, h);
+    }
+    else if (gAsked || s.netState == PORTNET_CONNECTING)
+    {
+        connectingPage(s);
+    }
+    else
+    {
+        ImGui::PushFont(fontUi, S(20));
+        if (ImGui::RadioButton("FIND", gPage == PAGE_FIND))
+        {
+            gPage = PAGE_FIND;
+            gWantRefresh = true;
+        }
+        ImGui::SameLine(0, S(40));
+        if (ImGui::RadioButton("HOST", gPage == PAGE_HOST))
+        {
+            gPage = PAGE_HOST;
+        }
+        ImGui::SameLine(0, S(40));
+        if (ImGui::RadioButton("LOCAL", gPage == PAGE_LOCAL))
+        {
+            gPage = PAGE_LOCAL;
+        }
+        ImGui::PopFont();
+        ImGui::Dummy(ImVec2(0, S(10)));
+        if (gPage == PAGE_HOST)
+            hostPage(s, rightW);
+        else if (gPage == PAGE_LOCAL)
+            localPage(s, rightW);
+        else
+            findPage(s, rightW, h - S(60));
+    }
+    ImGui::EndChild();
+}
+
+/* ---- GAME ---------------------------------------------------------------------------------- */
+
+void gameRows(int fromSec, int toSec, float width)
+{
+    static const char *const secNames[] = { "THE MATCH", "THE AGENTS", "RULES OF ENGAGEMENT", "Q BRANCH SPECIALS" };
+    int last = -1;
+    for (int i = 0; i < gModel.gameCount; i++)
+    {
+        const PortMpOvRow &r = gModel.game[i];
+        if (r.section < fromSec || r.section > toSec)
+        {
+            continue;
+        }
+        if (r.section != last)
+        {
+            last = r.section;
+            section(secNames[r.section]);
+        }
+        if (strcmp(r.key, "weapons") == 0 && r.count > 0)
+        {   /* the Weapons row ends with CUSTOM: the set built on its own page */
+            PortMpOvRow w = r;
+            int custom = -1;
+            for (int k = 0; k < w.count; k++)
+                if (w.values[k] == 14) custom = k;
+            if (custom < 0 && w.count < PORT_MPOV_CHOICES)
+            {
+                custom = w.count++;
+                w.values[custom] = 14;
+                snprintf(w.choice[custom], sizeof(w.choice[custom]), "%s", "Custom...");
+            }
+            else if (custom >= 0)
+            {
+                snprintf(w.choice[custom], sizeof(w.choice[custom]), "%s", "Custom...");
+            }
+            const RowResult res = choiceRow(w, gModel.gameEditable != 0, width);
+            int pick = res.pick >= 0 ? res.pick : res.step != 0 ? stepChoice(w, res.step) : -1;
+            if (pick >= 0 && pick == custom)
+            {
+                send(OV_CMD_WSET_EDIT, 1);   /* CUSTOM: start from the set in force, and use it */
+                gWsetEdit = true;
+            }
+            else if (pick >= 0)
+            {
+                send(OV_CMD_GAMESET, w.values[pick], w.key);
+            }
+            continue;
+        }
+        const RowResult res = choiceRow(r, gModel.gameEditable != 0, width);
+        int pick = res.pick;
+        if (res.step != 0)
+        {
+            pick = stepChoice(r, res.step);
+        }
+        if (pick >= 0 && pick < r.count)
+        {
+            send(OV_CMD_GAMESET, r.values[pick], r.key);
+        }
+    }
+}
+
+/* a custom set's slot: SLOT n ........ <  WEAPON  >, a click lists the catalogue */
+void weaponSlot(int slot, float width, bool editable)
+{
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float h = S(38);
+    const ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + width, a.y + h);
+    const int item = gModel.wsetItems[slot];
+    int cur = -1;
+    for (int k = 0; k < gModel.weaponCount; k++)
+        if (gModel.weapons[k].item == item) cur = k;
+    ImGui::PushID(slot);
+    const bool clicked = ImGui::InvisibleButton("slot", ImVec2(width, h), ImGuiButtonFlags_EnableNav);
+    if (editable)
+        claimLeftRight();
+    const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+    if (lit)
+    {
+        dl->AddRectFilled(a, b, alpha(STAMP, 0.08f));
+        dl->AddRectFilled(a, ImVec2(a.x + S(4), b.y), STAMP);
+    }
+    char label[32];
+    snprintf(label, sizeof(label), "SLOT %d%s", slot + 1, slot == 0 ? "  (WEAKEST)" : slot == 7 ? "  (STRONGEST)" : "");
+    const ImVec2 ls = fontUi->CalcTextSizeA(S(21), FLT_MAX, 0, label);
+    dl->AddText(fontUi, S(21), ImVec2(a.x + S(14), a.y + (h - ls.y) * 0.5f), editable ? INK : INK_DIM, label);
+    const char *name = cur >= 0 ? gModel.weapons[cur].name : "-";
+    const ImVec2 vs = fontType->CalcTextSizeA(S(20), FLT_MAX, 0, name);
+    dl->AddText(fontType, S(20), ImVec2(b.x - S(32) - vs.x, a.y + (h - vs.y) * 0.5f), editable ? INK : INK_DIM, name);
+    if (editable && gModel.weaponCount > 0)
+    {
+        const float cy = a.y + h * 0.5f, t = S(6), lx = b.x - S(44) - vs.x, rx = b.x - S(13);
+        const ImU32 ac = lit ? STAMP : alpha(INK, 0.5f);
+        dl->AddTriangleFilled(ImVec2(lx - t, cy), ImVec2(lx + t * 0.6f, cy - t), ImVec2(lx + t * 0.6f, cy + t), ac);
+        dl->AddTriangleFilled(ImVec2(rx + t, cy), ImVec2(rx - t * 0.6f, cy - t), ImVec2(rx - t * 0.6f, cy + t), ac);
+        int step = 0;
+        if (clicked)
+        {
+            const float mx = ImGui::GetIO().MousePos.x;
+            if (ImGui::GetIO().NavActive || mx >= b.x - S(30)) step = 1;
+            else if (mx <= lx + S(14) && mx >= lx - S(20)) step = -1;
+            else ImGui::OpenPopup("weapons");
+        }
+        if (ImGui::IsItemFocused() && !ImGui::IsAnyItemActive())
+        {
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft)) step = -1;
+            else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight)) step = 1;
+        }
+        int pick = -1;
+        if (step != 0)
+            pick = ((cur < 0 ? 0 : cur) + step + gModel.weaponCount) % gModel.weaponCount;
+        ImGui::SetNextWindowSizeConstraints(ImVec2(S(320), 0), ImVec2(S(420), S(480)));
+        if (ImGui::BeginPopup("weapons"))
+        {
+            ImGui::PushFont(fontType, S(20));
+            for (int k = 0; k < gModel.weaponCount; k++)
+            {
+                ImGui::PushID(k);
+                if (ImGui::Selectable(gModel.weapons[k].name, k == cur)) pick = k;
+                if (k == cur && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.5f);
+                ImGui::PopID();
+            }
+            ImGui::PopFont();
+            ImGui::EndPopup();
+        }
+        if (pick >= 0)
+        {
+            send(OV_CMD_WSET_SLOT, slot * 1000 + gModel.weapons[pick].item);
+            gModel.wsetItems[slot] = gModel.weapons[pick].item;   /* shown at once */
+        }
+    }
+    ImGui::PopID();
+    dl->AddLine(ImVec2(a.x, b.y), b, alpha(INK, 0.10f), S(1));
+}
+
+void wsetPage(ImVec2 at, float w, float h)
+{
+    const bool editable = gModel.gameEditable != 0;
+    const float colW = (w - S(40)) * 0.5f;
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginChild("wset", ImVec2(colW, h), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    heading("CUSTOM WEAPON SET");
+    label(gModel.wsetCustom ? "IN USE FOR THE NEXT MATCH" : "NOT IN USE: PICK A SLOT TO USE IT");
+    ImGui::Dummy(ImVec2(0, S(6)));
+    for (int k = 0; k < 8; k++)
+        weaponSlot(k, colW - S(14), editable);
+    ImGui::Dummy(ImVec2(0, S(14)));
+    if (plainButton("< BACK TO THE MATCH"))
+        gWsetEdit = false;
+    ImGui::EndChild();
+
+    ImGui::SetCursorScreenPos(ImVec2(at.x + colW + S(40), at.y));
+    ImGui::BeginChild("wsets", ImVec2(colW, h), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    section("SAVED SETS");
+    if (gModel.savedCount == 0)
+        typed("%s", "None yet.");
+    for (int k = 0; k < gModel.savedCount; k++)
+    {
+        ImGui::PushID(k);
+        const bool current = strcmp(gModel.saved[k], gModel.savedCurrent) == 0;
+        ImGui::PushFont(fontType, S(20));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(gModel.saved[k]);
+        ImGui::PopFont();
+        if (current)
+        {
+            ImGui::SameLine();
+            label("(LOADED)");
+        }
+        ImGui::SameLine(colW - S(210));
+        if (plainButton("LOAD", editable))
+            send(OV_CMD_WSET_LOAD, 0, gModel.saved[k]);
+        ImGui::SameLine();
+        if (plainButton("DELETE"))
+            send(OV_CMD_WSET_DELETE, 0, gModel.saved[k]);
+        ImGui::PopID();
+    }
+    section("SAVE THIS SET");
+    ImGui::PushFont(fontType, S(22));
+    ImGui::SetNextItemWidth(colW - S(140));
+    const bool enter = ImGui::InputTextWithHint("##wsname", "SNIPERS ONLY", gWsetName, sizeof(gWsetName), ImGuiInputTextFlags_EnterReturnsTrue)
+                    || oskField("SET NAME", gWsetName, sizeof(gWsetName));
+    ImGui::PopFont();
+    ImGui::SameLine();
+    if ((plainButton("SAVE", gWsetName[0] != '\0') || enter) && gWsetName[0] != '\0')
+    {
+        send(OV_CMD_WSET_SAVE, 0, gWsetName);
+        gWsetName[0] = '\0';
+    }
+    ImGui::EndChild();
+}
+
+void gameTab(const OvSnapshot &s, ImVec2 at, float w, float h)
+{
+    (void) s;
+    if (gWsetEdit)
+    {
+        wsetPage(at, w, h);
+        return;
+    }
+    float top = at.y;
+    if (!gModel.gameEditable && gModel.gameWhy[0] != '\0')
+    {
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        const ImVec2 c(at.x + w - S(200), at.y + S(4));
+        stampText(dl, fontUi, S(22), c, alpha(STAMP, 0.75f), -0.04f, gModel.gameWhy);
+        top += S(26);
+    }
+    const float colW = (w - S(40)) * 0.5f;
+    ImGui::SetCursorScreenPos(ImVec2(at.x, top));
+    ImGui::BeginChild("match", ImVec2(colW, at.y + h - top), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    gameRows(PORT_MPOV_SEC_MATCH, PORT_MPOV_SEC_PLAYERS, colW - S(14));
+    ImGui::EndChild();
+    ImGui::SetCursorScreenPos(ImVec2(at.x + colW + S(40), top));
+    ImGui::BeginChild("rules", ImVec2(colW, at.y + h - top), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    gameRows(PORT_MPOV_SEC_RULES, PORT_MPOV_SEC_CHEATS, colW - S(14));
+    ImGui::EndChild();
+}
+
+/* ---- PLAYER -------------------------------------------------------------------------------- */
+
+void pickerPage(ImVec2 at, float w, float h)
+{
+    ImGui::SetCursorScreenPos(at);
+    heading("SELECT AN AGENT");
+    const float gridTop = ImGui::GetCursorScreenPos().y;
+    ImGui::SetCursorScreenPos(ImVec2(at.x, gridTop));
+    ImGui::BeginChild("picker", ImVec2(w, at.y + h - gridTop), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float avail = ImGui::GetContentRegionAvail().x - S(16);   /* the scrollbar's room */
+    const float x0 = ImGui::GetCursorScreenPos().x;
+    int picked = -1;
+
+    /* the cast with a portrait of their own: photo cards, spread across the sheet */
+    {
+        const float cell = S(132), cellH = cell * kPhotoTall, nameH = S(46), minGap = S(20);
+        int cols = (int) ((avail + minGap) / (cell + minGap));
+        if (cols < 1) cols = 1;
+        const float gap = cols > 1 ? (avail - cell * (float) cols) / (float) (cols - 1) : 0.0f;
+        int n = 0;
+        for (int i = 0; i < gModel.charCount; i++)
+        {
+            const auto &c = gModel.chars[i];
+            if (c.photo == 14)   /* the "who?" print: listed below */
+            {
+                continue;
+            }
+            if (n % cols != 0)
+                ImGui::SameLine(0, gap);
+            else
+                ImGui::SetCursorScreenPos(ImVec2(x0, ImGui::GetCursorScreenPos().y + (n > 0 ? S(10) : S(4))));
+            n++;
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            ImGui::PushID(i);
+            if (ImGui::InvisibleButton("c", ImVec2(cell, cellH + nameH), ImGuiButtonFlags_EnableNav))
+                picked = c.c;
+            const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+            if (gPickerFocus && c.c == gModel.playerChar)
+            {
+                ImGui::SetKeyboardFocusHere(-1);
+                ImGui::SetScrollHereY(0.4f);
+                gPickerFocus = false;
+            }
+            ImGui::PopID();
+            photo(dl, p, ImVec2(cell, cellH), c.photo, lit || c.c == gModel.playerChar);
+            /* the name, centred, on up to two lines ("Bond / (Boiler Suit)") */
+            const float fs = S(16);
+            const char *name = c.name;
+            const char *brk = nullptr;
+            if (fontType->CalcTextSizeA(fs, FLT_MAX, 0, name).x > cell + S(10))
+            {
+                brk = strchr(name, '(');
+                if (brk == nullptr || brk == name) brk = strrchr(name, ' ');
+            }
+            const ImU32 ink = lit ? STAMP : INK;
+            const char *lines[2][2] = { { name, brk != nullptr ? brk : nullptr }, { brk, nullptr } };
+            for (int l = 0; l < (brk != nullptr ? 2 : 1); l++)
+            {
+                const char *b = lines[l][0], *e = lines[l][1];
+                while (b != nullptr && *b == ' ') b++;
+                const ImVec2 ts = fontType->CalcTextSizeA(fs, FLT_MAX, 0, b, e);
+                dl->AddText(fontType, fs, ImVec2(p.x + (cell - ts.x) * 0.5f, p.y + cellH + S(8) + (float) l * fs * 1.1f), ink, b, e);
+            }
+        }
+    }
+
+    /* everyone else: Rare gives them all the same "who?" print, so names only */
+    ImGui::SetCursorScreenPos(ImVec2(x0, ImGui::GetCursorScreenPos().y + S(18)));
+    section("THE REST OF THE CAST");
+    {
+        const float tw = S(214), th = S(44), minGap = S(14);
+        int cols = (int) ((avail + minGap) / (tw + minGap));
+        if (cols < 1) cols = 1;
+        const float gap = cols > 1 ? (avail - tw * (float) cols) / (float) (cols - 1) : 0.0f;
+        int n = 0;
+        for (int i = 0; i < gModel.charCount; i++)
+        {
+            const auto &c = gModel.chars[i];
+            if (c.photo != 14)
+            {
+                continue;
+            }
+            if (n % cols != 0)
+                ImGui::SameLine(0, gap);
+            else
+                ImGui::SetCursorScreenPos(ImVec2(x0, ImGui::GetCursorScreenPos().y + (n > 0 ? S(4) : S(6))));
+            n++;
+            const ImVec2 p = ImGui::GetCursorScreenPos();
+            const ImVec2 b(p.x + tw, p.y + th);
+            ImGui::PushID(i);
+            if (ImGui::InvisibleButton("r", ImVec2(tw, th), ImGuiButtonFlags_EnableNav))
+                picked = c.c;
+            const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+            if (gPickerFocus && c.c == gModel.playerChar)
+            {
+                ImGui::SetKeyboardFocusHere(-1);
+                ImGui::SetScrollHereY(0.4f);
+                gPickerFocus = false;
+            }
+            ImGui::PopID();
+            const bool mine = c.c == gModel.playerChar;
+            dl->AddRectFilled(p, b, mine ? IM_COL32(244, 242, 234, 255) : alpha(IM_COL32(244, 242, 234, 255), 0.55f));
+            dl->AddRect(p, b, lit || mine ? STAMP : alpha(INK, 0.25f), 0, 0, lit || mine ? S(2) : S(1));
+            const float fs = S(17);
+            ImGui::PushClipRect(p, b, true);
+            const ImVec2 ts = fontType->CalcTextSizeA(fs, FLT_MAX, 0, c.name);
+            dl->AddText(fontType, fs, ImVec2(p.x + S(12), p.y + (th - ts.y) * 0.5f), lit ? STAMP : INK, c.name);
+            ImGui::PopClipRect();
+        }
+    }
+    ImGui::Dummy(ImVec2(0, S(10)));
+    if (picked >= 0)
+    {
+        send(OV_CMD_CHAR, picked);
+        gModel.playerChar = picked;   /* shown at once; the model confirms */
+        gPicking = false;
+    }
+    ImGui::EndChild();
+}
+
+void playerTab(const OvSnapshot &s, ImVec2 at, float w, float h)
+{
+    if (gPicking)
+    {
+        pickerPage(at, w, h);
+        return;
+    }
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float cardW = S(270);
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginGroup();
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const ImVec2 card(cardW, cardW * kPhotoTall);
+        const bool hit = ImGui::InvisibleButton("photo", card, ImGuiButtonFlags_EnableNav);
+        const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+        photo(dl, p, card, myPhoto(), lit);
+        if (lit)
+        {
+            stampText(dl, fontUi, S(24), ImVec2(p.x + cardW * 0.5f, p.y + card.y - S(30)), alpha(STAMP, 0.85f), -0.06f, "CHANGE AGENT");
+        }
+        if (hit)
+        {
+            gPicking = true;
+            gPickerFocus = true;
+        }
+    }
+    ImGui::Dummy(ImVec2(0, S(10)));
+    ImGui::PushFont(fontUi, S(26));
+    ImGui::TextUnformatted(myCharName());
+    ImGui::PopFont();
+    label(gModel.playerChar < 0 ? "THE SLOT'S OWN AGENT" : "CHOSEN AGENT");
+    ImGui::EndGroup();
+
+    const float rightX = at.x + cardW + S(60);
+    const float rightW = at.x + w - rightX;
+    ImGui::SetCursorScreenPos(ImVec2(rightX, at.y));
+    ImGui::BeginChild("player", ImVec2(rightW, h), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    section("IDENTITY");
+    label("AGENT NAME  -  SHOWN TO THE OTHER AGENTS");
+    nameField(s, rightW * 0.6f);
+    ImGui::Dummy(ImVec2(0, S(6)));
+    if (plainButton("CHOOSE AN AGENT..."))
+    {
+        gPicking = true;
+        gPickerFocus = true;
+    }
+    section("AIM AND SIGHT");
+    for (int i = 0; i < gModel.quickCount; i++)
+    {
+        const PortMpOvRow &r = gModel.quick[i];
+        const RowResult res = choiceRow(r, true, rightW - S(14));
+        if (res.pick >= 0)
+            send(OV_CMD_OPTSET, res.pick, r.key);
+        else if (res.step != 0 && r.count > 0)
+            send(OV_CMD_OPTSET, stepChoice(r, res.step), r.key);
+        else if (res.step != 0)
+            send(OV_CMD_OPTSTEP, res.step, r.key);
+    }
+    ImGui::EndChild();
+}
+
+/* ---- SETTINGS ------------------------------------------------------------------------------ */
+
+void settingsTab(ImVec2 at, float w, float h)
+{
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+
+    /* the pages: LT / RT, Z / C, or a click */
+    if (!ImGui::IsAnyItemActive() && !capturing() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+    {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL2, false) || ImGui::IsKeyPressed(ImGuiKey_Z, false))
+            gSetCat = (gSetCat + OV_SET_CATS - 1) % OV_SET_CATS;
+        else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR2, false) || ImGui::IsKeyPressed(ImGuiKey_C, false))
+            gSetCat = (gSetCat + 1) % OV_SET_CATS;
+    }
+    const float listW = S(230);
+    const float glyphH = S(24);
+    prompt(dl, at, ImGuiKey_GamepadL2, nullptr, glyphH);
+    prompt(dl, ImVec2(at.x + listW - S(60), at.y), ImGuiKey_GamepadR2, nullptr, glyphH);
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + glyphH + S(12)));
+    ImGui::BeginGroup();
+    for (int c = 0; c < OV_SET_CATS; c++)
+    {
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::PushID(c);
+        if (ImGui::InvisibleButton("cat", ImVec2(listW, S(46))))
+        {
+            gSetCat = c;
+        }
+        const bool hov = ImGui::IsItemHovered();
+        ImGui::PopID();
+        const bool on = c == gSetCat;
+        if (on)
+        {
+            dl->AddRectFilled(p, ImVec2(p.x + listW, p.y + S(46)), alpha(INK, 0.08f));
+            dl->AddRectFilled(p, ImVec2(p.x + S(5), p.y + S(46)), STAMP);
+        }
+        dl->AddText(fontUi, S(23), ImVec2(p.x + S(18), p.y + S(11)), on ? INK : hov ? INK : INK_DIM, ovSetCategory[c]);
+    }
+    ImGui::EndGroup();
+    /* leaving the game: under the pages, asked first */
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + h - S(48)));
+    if (plainButton("QUIT GAME") && gQuitAsk < 0)
+    {
+        PopupDesc d;
+        d.title = "QUIT GOLDENEYE?";
+        d.text = "The game closes. Your settings are already saved.";
+        d.buttons[0].label = "QUIT";
+        d.buttons[0].primary = true;
+        d.buttons[1].label = "STAY";
+        d.buttonCount = 2;
+        d.cancelButton = 1;
+        gQuitAsk = popup(d);
+    }
+    if (gQuitAsk >= 0)
+    {
+        const int a = result(gQuitAsk);
+        if (a == 0)
+            send(OV_CMD_QUIT);
+        if (a != -1)
+            gQuitAsk = -1;
+    }
+
+    const float rightX = at.x + listW + S(40);
+    const float rightW = at.x + w - rightX;
+    const float helpH = S(80);
+    dl->AddLine(ImVec2(rightX - S(20), at.y), ImVec2(rightX - S(20), at.y + h), IM_COL32(38, 32, 22, 50), S(2));
+    ImGui::SetCursorScreenPos(ImVec2(rightX, at.y));
+    static int helpRow = -1;
+    int nowHelp = -1;
+    ImGui::BeginChild("settings", ImVec2(rightW, h - helpH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    section(ovSetCategory[gSetCat]);
+    for (int i = 0; i < gModel.setCount; i++)
+    {
+        const PortMpOvRow &r = gModel.set[i];
+        if (r.section != gSetCat)
+        {
+            continue;
+        }
+        const RowResult res = choiceRow(r, true, rightW - S(14));
+        if (res.focused)
+            nowHelp = i;
+        if (res.pick >= 0)
+            send(OV_CMD_OPTSET, res.pick, r.key);
+        else if (res.step != 0 && r.count > 0)
+            send(OV_CMD_OPTSET, stepChoice(r, res.step), r.key);
+        else if (res.step != 0)
+            send(OV_CMD_OPTSTEP, res.step, r.key);
+    }
+    ImGui::EndChild();
+    if (nowHelp >= 0)
+    {
+        helpRow = nowHelp;
+    }
+    if (helpRow >= 0 && helpRow < gModel.setCount && gModel.set[helpRow].section == gSetCat && gModel.help[helpRow][0] != '\0')
+    {
+        ImGui::SetCursorScreenPos(ImVec2(rightX, at.y + h - helpH + S(10)));
+        ImGui::PushTextWrapPos(rightX + rightW);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(INK_DIM));
+        ImGui::PushFont(fontType, S(18));
+        ImGui::TextWrapped("%s", gModel.help[helpRow]);
+        ImGui::PopFont();
+        ImGui::PopStyleColor();
+        ImGui::PopTextWrapPos();
+    }
+}
+
 } /* namespace */
 
 extern "C" void ovUiOpened(int tab, int page)
 {
-    (void) tab;   /* one tab so far */
-    if (page >= 0)
+    if (tab >= 0 && tab < PORT_OVERLAY_TAB_COUNT)
+    {
+        gTab = tab;
+    }
+    gPicking = page == PORT_OVERLAY_PAGE_CHARS;
+    if (page == PORT_OVERLAY_PAGE_OSK) oskOpenNext();
+    gPickerFocus = gPicking;
+    {   /* tests: GE_OVERLAY=wset opens the custom weapon set's page */
+        const char *e = getenv("GE_OVERLAY");
+        if (e != nullptr && e[0] == 'w' && tab == PORT_OVERLAY_TAB_GAME) gWsetEdit = true;
+    }
+    if (page >= 0 && page < PORT_OVERLAY_PAGE_CHARS)
     {
         gPage = page;
     }
@@ -498,6 +1333,9 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
     const ImGuiIO &io = ImGui::GetIO();
     const ImVec2 disp = io.DisplaySize;
 
+    ovModelGet(&gModel, &gModelVersion);
+    uploadPhotos();
+
     if (gAsked && (s.inLobby || s.netState != PORTNET_CONNECTING))
     {
         gAsked = s.netState == PORTNET_CONNECTING;
@@ -505,21 +1343,21 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
 
     ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), disp, SHADE);
 
-    const ImVec2 size(S(1280), S(800));
+    const ImVec2 size(S(1360) < disp.x - S(24) ? S(1360) : disp.x - S(24), S(860) < disp.y - S(16) ? S(860) : disp.y - S(16));
     const ImVec2 pos((disp.x - size.x) * 0.5f, (disp.y - size.y) * 0.5f);
     ImGui::SetNextWindowPos(pos);
     ImGui::SetNextWindowSize(size);
     ImGui::Begin("##dossier", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings
-                 | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
+                 | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
     ImDrawList *dl = ImGui::GetWindowDrawList();
 
-    /* the folder: tabs on top, the cover, the sheet clipped inside */
+    /* the folder: a tab on top, the cover, the sheet clipped inside */
     const float tabH = S(48);
     const ImVec2 body(pos.x, pos.y + tabH);
     const ImVec2 end(pos.x + size.x, pos.y + size.y);
     dl->AddRectFilled(ImVec2(body.x + S(12), body.y + S(14)), ImVec2(end.x + S(12), end.y + S(14)), IM_COL32(0, 0, 0, 110));
-    folderTab(dl, ImVec2(pos.x + S(40), pos.y), S(220), tabH + S(2), "ONLINE", true);
+    folderTab(dl, ImVec2(pos.x + S(40), pos.y), S(260), tabH + S(2), "FILE 007-MP");
     dl->AddRectFilled(body, end, PAPER);
     dl->AddRect(body, end, PAPER_EDGE, 0, 0, S(2));
     {
@@ -532,91 +1370,74 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
     dl->AddRectFilled(sheet, sheetEnd, PAPER_LT);
     dl->AddRect(sheet, sheetEnd, IM_COL32(170, 156, 112, 255), 0, 0, S(1));
     paperClip(dl, ImVec2(sheet.x + S(40), sheet.y - S(18)), S(70));
-
-    /* letterhead */
-    dl->AddText(fontType, S(20), ImVec2(sheet.x + S(110), sheet.y + S(18)), INK_DIM,
-                "SECRET INTELLIGENCE SERVICE  //  NETWORK OPERATIONS  //  FILE 007-MP");
-    dl->AddLine(ImVec2(sheet.x + S(24), sheet.y + S(52)), ImVec2(sheetEnd.x - S(24), sheet.y + S(52)), GOLD, S(2));
     {
-        const ImVec2 c(sheetEnd.x - S(170), sheet.y + S(36));
-        const ImU32 col = IM_COL32(176, 30, 30, 130);
+        /* on the folder's cover, under the sheet's foot: never over a row */
+        const ImVec2 c((sheet.x + sheetEnd.x) * 0.5f, end.y - S(28));
+        const ImU32 col = IM_COL32(176, 30, 30, 70);
         stampText(dl, fontUi, S(26), c, col, -0.10f, "FOR YOUR EYES ONLY");
         rotatedRect(dl, c, ImVec2(S(150), S(24)), -0.10f, col, S(3));
     }
 
-    /* columns */
+    /* the tab strip, LB / RB */
     const float pad = S(36);
-    const float cardW = S(250);
-    const ImVec2 cardPos(sheet.x + pad, sheet.y + S(80));
-    ImGui::SetCursorScreenPos(cardPos);
-    ImGui::BeginGroup();
-    agentCard(s, cardW);
-    ImGui::EndGroup();
-
-    const float rightX = cardPos.x + cardW + S(50);
-    const float rightW = sheetEnd.x - pad - rightX;
-    const float topY = sheet.y + S(80);
-    const float rightH = sheetEnd.y - S(24) - topY;
-    dl->AddLine(ImVec2(rightX - S(26), topY), ImVec2(rightX - S(26), sheetEnd.y - S(24)), IM_COL32(38, 32, 22, 50), S(2));
-
-    ImGui::SetCursorScreenPos(ImVec2(rightX, topY));
-    ImGui::BeginChild("page", ImVec2(rightW, rightH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    if (s.inLobby)
+    ImGui::SetCursorScreenPos(ImVec2(sheet.x + S(110), sheet.y + S(10)));
+    if (tabStrip(kTabs, PORT_OVERLAY_TAB_COUNT, &gTab, sheetEnd.x - sheet.x - S(110) - pad))
     {
-        lobbyPage(s, rightW, rightH);
-    }
-    else if (gAsked || s.netState == PORTNET_CONNECTING)
-    {
-        connectingPage(s);
-    }
-    else
-    {
-        /* FIND | HOST */
-        ImGui::PushFont(fontUi, S(20));
-        if (ImGui::RadioButton("FIND AN OPERATION", gPage == PORT_OVERLAY_PAGE_FIND))
+        gPicking = false;
+        if (gTab == PORT_OVERLAY_TAB_CONNECTION)
         {
-            gPage = PORT_OVERLAY_PAGE_FIND;
             gWantRefresh = true;
         }
-        ImGui::SameLine(0, S(40));
-        if (ImGui::RadioButton("HOST AN OPERATION", gPage == PORT_OVERLAY_PAGE_HOST))
-        {
-            gPage = PORT_OVERLAY_PAGE_HOST;
-        }
-        ImGui::PopFont();
-        ImGui::Dummy(ImVec2(0, S(10)));
-        if (gPage == PORT_OVERLAY_PAGE_HOST)
-        {
-            hostPage(s, rightW);
-        }
-        else
-        {
-            findPage(s, rightW, rightH - S(60));
-        }
     }
-    ImGui::EndChild();
 
-    /* the folder's foot: what the network last said, and how to leave */
+    const ImVec2 at(sheet.x + pad, ImGui::GetCursorScreenPos().y + S(6));
+    const float w = sheetEnd.x - pad - at.x;
+    const float h = sheetEnd.y - S(24) - at.y;
+    ImGui::PushID(gTab);
+    switch (gTab)
     {
-        const float y = end.y - S(42);
+        case PORT_OVERLAY_TAB_GAME: gameTab(s, at, w, h); break;
+        case PORT_OVERLAY_TAB_PLAYER: playerTab(s, at, w, h); break;
+        case PORT_OVERLAY_TAB_SETTINGS: settingsTab(at, w, h); break;
+        default: connectionTab(s, at, w, h); break;
+    }
+    ImGui::PopID();
+
+    /* the folder's foot: what the network last said, and the buttons */
+    {
+        const float y = end.y - S(44);
         char line[OV_TEXT_MAX + 8];
         snprintf(line, sizeof(line), "> %s", s.status[0] != '\0' ? s.status : "standing by");
-        dl->AddText(fontType, S(19), ImVec2(sheet.x, y), INK, line);
-        const char *hint = "F1 / BACK+START: CLOSE     ESC: CLOSE";
-        const ImVec2 ts = fontUi->CalcTextSizeA(S(17), FLT_MAX, 0, hint);
-        dl->AddText(fontUi, S(17), ImVec2(sheetEnd.x - ts.x, y + S(2)), INK_DIM, hint);
+        dl->AddText(fontType, S(19), ImVec2(sheet.x, y + S(4)), INK, line);
+        const float gh = S(28);
+        float x = sheetEnd.x;
+        struct { ImGuiKey k; const char *t; } p[] = {
+            { ImGuiKey_GamepadFaceDown, "SELECT" },
+            { ImGuiKey_GamepadFaceRight, gPicking ? "BACK" : "CLOSE" },
+            { ImGuiKey_GamepadL1, "TABS" },
+        };
+        /* right to left: measure, then draw */
+        for (int i = (int) (sizeof(p) / sizeof(p[0])) - 1; i >= 0; i--)
+        {
+            const float pw = prompt(ImGui::GetForegroundDrawList(), ImVec2(-10000, -10000), p[i].k, p[i].t, gh);
+            x -= pw + S(26);
+            prompt(dl, ImVec2(x, y), p[i].k, p[i].t, gh);
+        }
+
     }
+    /* pads: down past a column's last row goes on to the next column's first (and up back) */
+    ImGui::NavMoveRequestTryWrapping(ImGui::GetCurrentWindow(), ImGuiNavMoveFlags_WrapY);
     ImGui::End();
 
-    /* leave: Esc (or the pad's B) with nothing being typed */
-    if (!ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
+    /* back / leave: Esc or the pad's B, with nothing being typed and no popup up */
+    if (!ImGui::IsAnyItemActive() && !capturing() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)
+        && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
     {
-        *keepOpen = 0;
+        if (gPicking)
+            gPicking = false;
+        else
+            *keepOpen = 0;
     }
 
-    /* GE's crosshair for the pointer */
-    if (ImGui::IsMousePosValid())
-    {
-        crosshair(ImGui::GetForegroundDrawList(), io.MousePos, S(13), CROSSHAIR);
-    }
+    oskDraw();   /* over everything, when a field opened it */
 }

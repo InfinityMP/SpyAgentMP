@@ -13,6 +13,7 @@
 #define OV_CMDS_MAX 16
 
 void portConLogf(const char *fmt, ...);   /* port_console.c */
+void portRequestQuit(void);               /* video.c */
 
 static OvCmd sCmds[OV_CMDS_MAX];
 static int sCmdCount;
@@ -20,10 +21,9 @@ static OvSnapshot sSnap;
 
 /* sim-thread bookkeeping */
 static int sSearching, sSearchListVersion, sSearchStatusVersion;
-static int sWantSetup;          /* a HOST / JOIN from the overlay: take the game to the setup once in */
-static int sMpSetupPending;     /* front.c takes it */
+static int sMpSetupPending;     /* LOCAL: front.c takes the game to Rare's multiplayer setup */
 static int sSoloMission;
-static int sOverlayEnvPage;
+static int sOverlayEnvPage, sOverlayEnvTab;   /* GE_OVERLAY=find|host|game|player|settings[,ticks] */
 
 /* overlay.cpp's SDL mutex: this file stays free of SDL's headers, which clash
  * with the game's freestanding C headers */
@@ -79,14 +79,12 @@ static void runCommand(const OvCmd *c)
         case OV_CMD_HOST:
             if (!sSoloMission && !portNetInLobby())
             {
-                sWantSetup = 1;
                 portNetHost(c->text);
             }
             break;
         case OV_CMD_JOIN:
             if (!sSoloMission && !portNetInLobby())
             {
-                sWantSetup = 1;
                 portNetJoin(c->text);
             }
             break;
@@ -97,7 +95,6 @@ static void runCommand(const OvCmd *c)
             }
             break;
         case OV_CMD_LEAVE:
-            sWantSetup = 0;
             portNetLeave();
             break;
         case OV_CMD_READY:
@@ -114,6 +111,27 @@ static void runCommand(const OvCmd *c)
             break;
         case OV_CMD_PUBLISH:
             netBhSetPublish(c->arg);
+            break;
+        case OV_CMD_GAMESET:
+        case OV_CMD_OPTSET:
+        case OV_CMD_OPTSTEP:
+        case OV_CMD_CHAR:
+        case OV_CMD_WSET_EDIT:
+        case OV_CMD_WSET_SLOT:
+        case OV_CMD_WSET_LOAD:
+        case OV_CMD_WSET_SAVE:
+        case OV_CMD_WSET_DELETE:
+            ovModelQueue(c);   /* game state: front.c's menu tick runs it, between frames */
+            break;
+        case OV_CMD_QUIT:
+            portRequestQuit();   /* video.c: the window closes, saves are flushed */
+            break;
+        case OV_CMD_LOCAL:
+            if (!portNetInLobby() && portNetState() != PORTNET_CONNECTING)
+            {
+                sMpSetupPending = 1;   /* front.c: the multiplayer setup, offline */
+                portOverlayClose();
+            }
             break;
         default:
             break;
@@ -140,12 +158,22 @@ void portOverlaySimTick(void)
             const char *comma = (e != NULL) ? strchr(e, ',') : NULL;
             pending = (e != NULL && e[0] != '\0') ? 1 : 0;
             ticks = (comma != NULL) ? atoi(comma + 1) : 180;
-            sOverlayEnvPage = (e != NULL && e[0] == 'h') ? PORT_OVERLAY_PAGE_HOST : PORT_OVERLAY_PAGE_FIND;
+            sOverlayEnvPage = (e != NULL && e[0] == 'h') ? PORT_OVERLAY_PAGE_HOST : (e != NULL && e[0] == 'c') ? PORT_OVERLAY_PAGE_CHARS : (e != NULL && e[0] == 'o') ? PORT_OVERLAY_PAGE_OSK : PORT_OVERLAY_PAGE_FIND;
+            sOverlayEnvTab = (e == NULL) ? 0 : (e[0] == 'g' || e[0] == 'w') ? PORT_OVERLAY_TAB_GAME : (e[0] == 'p' || e[0] == 'c' || e[0] == 'o') ? PORT_OVERLAY_TAB_PLAYER
+                           : e[0] == 's' ? PORT_OVERLAY_TAB_SETTINGS : PORT_OVERLAY_TAB_CONNECTION;
         }
         if (pending && --ticks <= 0)
         {
             pending = 0;
-            portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, sOverlayEnvPage);
+            portOverlayOpen(sOverlayEnvTab, sOverlayEnvPage);
+        }
+    }
+
+    {   /* once, a few seconds in: how to reach it */
+        static int hintTicks = 240;
+        if (hintTicks > 0 && --hintTicks == 0 && !portOverlayIsOpen())
+        {
+            portOverlayOpenHint(PORT_OVERLAY_TOP_RIGHT, 7.0f);   /* F1, or the pad shortcut, as the device in use shows it */
         }
     }
 
@@ -163,14 +191,18 @@ void portOverlaySimTick(void)
     {
         sSearching = 0;   /* a list arrived, or the network said why not */
     }
-    if (sWantSetup && portNetInLobby())
-    {
-        sWantSetup = 0;
-        sMpSetupPending = 1;
-    }
-    else if (sWantSetup && portNetState() != PORTNET_CONNECTING)
-    {
-        sWantSetup = 0;   /* refused / unreachable: nothing to set up */
+    /* online, the game stays on its folders: the room is the overlay's (GAME,
+     * PLAYER, CONNECTION), and the host's START takes every machine in */
+
+
+    {   /* the match starts: the overlay steps aside, play begins */
+        static int wasActive;
+        const int active = portNetMatchActive();
+        if (active && !wasActive)
+        {
+            portOverlayClose();
+        }
+        wasActive = active;
     }
 
     if (!portOverlayIsOpen() && !portNetInLobby() && sSnap.netState == portNetState())
@@ -232,6 +264,7 @@ void portOverlaySimTick(void)
         copyText(snap.chat[i], sizeof(snap.chat[i]), line);
         snap.chatCount++;
     }
+    snap.chatTotal = portNetChatCount();
     snap.beholder = netBhAvailable();
     snap.publish = netBhPublish();
     snap.soloMission = sSoloMission;

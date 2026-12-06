@@ -113,6 +113,9 @@ static const char *const sMaxFpsText[] = { "Hardware\n", "Uncapped\n", "30\n", "
 
 /* Widescreen: Stretch (4:3 picture stretched to the window, the old Off), Wide (the old On),
  * or 4:3 (pillarboxed to a centred 4:3 by video.c portPillarboxFrame) */
+/* overlay_pad: the pad shortcut for the overlay (input_pc.c, overlay.cpp) */
+static const s32 sOverlayPadVals[] = { 0, 1, 2 };
+static const char *const sOverlayPadText[] = { "BACK + START\n", "L3 + R3\n", "GUIDE only\n" };
 static const s32 sWideVals[] = { 0, 1, 2 };
 static const char *const sWideText[] = { "Stretch\n", "Wide\n", "4:3\n" };
 
@@ -340,6 +343,7 @@ static const struct PortOpt sOpts[] = {
     TOGGLE("no_aim_crouch",     "[input]", "No Aim+Dn Crouch\n", PORTOPT_CAT_CONTROLLER),
     /* pads while the window is unfocused (input_pc.c), General Control Options */
     TOGGLE("background_input",  "[input]", "BG Input\n", PORTOPT_CAT_CONTROLLER),
+    ENUMR ("overlay_pad",       "[input]", "Overlay Button\n", PORTOPT_CAT_CONTROLLER, sOverlayPadVals, sOverlayPadText, NULL),
     /* the folder sheets' help box (front.c portSheetDrawHelp), Port Options */
     TOGGLE("setting_help",      "[display]", "Setting Help\n", PORTOPT_CAT_GAMEPLAY),
 };

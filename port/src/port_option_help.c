@@ -94,6 +94,7 @@ static const struct PortOptHelp sHelp[] = {
     { "shoot_next_prev",    "Hold next weapon and tap fire to go back one." },
     { "no_aim_crouch",      "Aiming and pushing down no longer crouches." },
     { "background_input",   "Pads keep working in the background." },
+    { "overlay_pad",        "The buttons that open this overlay on a controller. GUIDE always works too." },
 
     /* VIDEO: every row waits for Apply Changes */
     { "fullscreen",         "Windowed, Borderless, or exclusive Fullscreen." },

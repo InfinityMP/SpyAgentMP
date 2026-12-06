@@ -47,6 +47,7 @@ typedef struct OvSnapshot
     int searching;       /* a list was asked for and has not come back */
     char chat[OV_CHAT_LINES][OV_TEXT_MAX];   /* newest first */
     int chatCount;
+    int chatTotal;       /* every line so far: the HUD chat times new ones */
     int beholder;        /* online rooms available (beholder.dll loaded) */
     int publish;         /* HOST also lists the room online */
     int soloMission;     /* in a single-player mission: HOST / JOIN wait */
@@ -62,8 +63,79 @@ enum OvCmdType
     OV_CMD_READY,        /* arg = 1 / 0 */
     OV_CMD_START,
     OV_CMD_SAY,          /* text */
-    OV_CMD_PUBLISH       /* arg = 1 / 0 */
+    OV_CMD_PUBLISH,      /* arg = 1 / 0 */
+    /* ov_model.c, run from front.c's menu tick: */
+    OV_CMD_GAMESET,      /* text = the row's key, arg = one of its values */
+    OV_CMD_OPTSET,       /* text = an option's key, arg = its value index */
+    OV_CMD_OPTSTEP,      /* text = an option's key, arg = -1 / +1 */
+    OV_CMD_CHAR,         /* arg = the character (mp_chr_setup index) */
+    OV_CMD_LOCAL,        /* local split screen: the game's multiplayer setup */
+    /* the custom weapon set (ov_model.c): the match uses it as soon as it changes */
+    OV_CMD_WSET_EDIT,    /* start from the set in force (its eight weapons) */
+    OV_CMD_WSET_SLOT,    /* arg = slot * 1000 + item */
+    OV_CMD_WSET_LOAD,    /* text = a saved set's name */
+    OV_CMD_WSET_SAVE,    /* text = the name to save it as */
+    OV_CMD_WSET_DELETE,  /* text = a saved set's name */
+    OV_CMD_QUIT          /* leave the game */
 };
+
+/* ---- the GAME / PLAYER / SETTINGS model (ov_model.c) ----------------------------------------- */
+
+#include "port_mpoverlay.h"
+
+#define OV_SET_ROWS   80
+#define OV_SET_CATS   6
+#define OV_QUICK_ROWS 8
+#define OV_HELP_MAX   200
+#define OV_CHARS_MAX  70
+#define OV_PHOTOS     16
+#define OV_WEAPONS_MAX 48
+#define OV_SAVED_MAX   50
+
+/* a settings row: count < 0 is a stepper (too many values for a list: left / right) */
+typedef struct OvModel
+{
+    int version;                         /* changes whenever anything below does */
+    int gameCount;
+    PortMpOvRow game[PORT_MPOV_ROWS];
+    int gameEditable;                    /* this machine may change the match now */
+    char gameWhy[64];                    /* else why not */
+    int setCount;
+    PortMpOvRow set[OV_SET_ROWS];        /* .section = the category */
+    char help[OV_SET_ROWS][OV_HELP_MAX];
+    int quickCount;
+    PortMpOvRow quick[OV_QUICK_ROWS];    /* the PLAYER tab's own options */
+    int slot;                            /* this machine's player */
+    int playerChar;                      /* in force for it (-1 = its default) */
+    int localAvailable;                  /* split screen: enough controllers */
+    int frontMenus;                      /* on the folder screens (LOCAL / HOST / JOIN go from there) */
+    int charCount;
+    struct { char name[32]; int c, photo; } chars[OV_CHARS_MAX];   /* the pickers' order */
+    /* the custom weapon set: its eight slots, what can go in them, the saved sets */
+    int wsetItems[8];
+    int wsetCustom;                      /* the match uses the custom set */
+    int weaponCount;
+    struct { int item; char name[24]; } weapons[OV_WEAPONS_MAX];
+    int savedCount;
+    char saved[OV_SAVED_MAX][32];
+    char savedCurrent[32];               /* the saved set last loaded or saved */
+} OvModel;
+
+/* portraits, decoded once from the player's ROM (RGBA8, top row first) */
+typedef struct OvPhoto
+{
+    int w, h;
+    unsigned char *rgba;   /* NULL: not there (yet) */
+} OvPhoto;
+
+/* render thread: the model if it changed since *version (returns 1 and copies) */
+int ovModelGet(OvModel *out, int *version);
+/* render thread: ask for the portraits; 1 once they are in (photos[OV_PHOTOS]) */
+int ovPhotosGet(const OvPhoto **photos);
+extern const char *const ovSetCategory[OV_SET_CATS];
+/* ov_bridge.c -> ov_model.c: a command for the menu tick */
+struct OvCmd;
+void ovModelQueue(const struct OvCmd *cmd);
 
 typedef struct OvCmd
 {

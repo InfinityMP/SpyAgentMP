@@ -4552,16 +4552,6 @@ void videoGetPad(OSContPad *pad)
             {
                 continue;
             }
-            { /* watch (pause) menu up: a MOUSE-driven L / R (aim = right
-               * click) must not flip pages or the abort choice - the mouse
-               * layer owns those; the watch_prev/watch_next Port binds carry
-               * the trigger role (joy_port.c). Keyboard/pad L / R untouched. */
-                extern s32 g_portWatchMouseOpen;
-                if (viamouse && g_portWatchMouseOpen && (i == BIND_L || i == BIND_R))
-                {
-                    continue;
-                }
-            }
             if (sBindInfo[i].mask != 0)
             {
                 if (slotN64 && i >= BIND_C_UP && i <= BIND_C_RIGHT && videoKeyIsMoveKey(sBindings[i][k]))

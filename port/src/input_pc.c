@@ -61,6 +61,11 @@ static int   s_OptTrigThreshold = 3276; /* trigger "pressed" point: 10% of the p
                                          * (10 * 32767 / 100, port_options.c PCT) */
 static float s_OptStickScale = 1.0f;    /* extra stick sensitivity */
 static int   s_OptPads = 4;             /* N64 pads reported connected */
+/* the pad shortcut that opens the overlay (overlay.cpp): 0 BACK + START, 1 L3 + R3
+ * (the default), 2 GUIDE only (GUIDE always works). Atomic: read on the main thread's events */
+static SDL_atomic_t s_OptOverlayPad = { 1 };
+int portInputOverlayPadChord(void) { return SDL_AtomicGet(&s_OptOverlayPad); }
+
 static int   s_OptRumble = 1;
 static int   s_OptShowInput = 0;        /* on-screen stick X/Y readout */
 static int   s_OptBgInput = 0;          /* [input] background_input: pads keep working while the
@@ -328,6 +333,68 @@ static int inputMapAxis(s32 idx, int axis)
     return axis;
 }
 
+/* The overlay's pad shortcut (overlay_pad) must not leak into the game: START
+ * pauses, BACK is C-right / objectives, L3 crouches. While one of its two
+ * buttons is held alone the game does not see it for CHORD_GRACE_MS; if the
+ * other comes in that time the overlay opens and the game sees neither until
+ * both are let go. A tap of one alone still reaches the game, late by the grace. */
+#define CHORD_GRACE_MS 120
+#define CHORD_TAP_MS   80
+static struct { u32 since[2], tapUntil[2]; int fired; } s_Chord[INPUT_MAX_PADS];
+
+/* 0 = as read, 1 = hidden from the game, 2 = down (a tap replayed) */
+static int inputChordFilter(SDL_Joystick *joy, int slot, int rawButton)
+{
+    static const SDL_GameControllerButton pairs[2][2] = {
+        { SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START },
+        { SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK } };
+    const int chord = SDL_AtomicGet(&s_OptOverlayPad);
+    SDL_GameController *gc;
+    int raw[2], down[2], which = -1, k;
+    u32 now;
+
+    if (chord > 1 || slot < 0 || slot >= INPUT_MAX_PADS
+        || (gc = SDL_GameControllerFromInstanceID(SDL_JoystickInstanceID(joy))) == NULL)
+    {
+        return 0;
+    }
+    for (k = 0; k < 2; k++)
+    {
+        const SDL_GameControllerButtonBind bb = SDL_GameControllerGetBindForButton(gc, pairs[chord][k]);
+        raw[k] = bb.bindType == SDL_CONTROLLER_BINDTYPE_BUTTON ? bb.value.button : -1;
+        down[k] = SDL_GameControllerGetButton(gc, pairs[chord][k]) != 0;
+        if (raw[k] >= 0 && raw[k] == rawButton) which = k;
+    }
+    if (which < 0)
+    {
+        return 0;
+    }
+    now = SDL_GetTicks();
+    if (down[0] && down[1])
+    {
+        s_Chord[slot].fired = 1;   /* the overlay's: hidden until both are up */
+    }
+    if (s_Chord[slot].fired)
+    {
+        if (!down[0] && !down[1]) s_Chord[slot].fired = 0;
+        s_Chord[slot].since[0] = s_Chord[slot].since[1] = 0;
+        s_Chord[slot].tapUntil[0] = s_Chord[slot].tapUntil[1] = 0;
+        return 1;
+    }
+    if (down[which])
+    {
+        if (s_Chord[slot].since[which] == 0) s_Chord[slot].since[which] = now ? now : 1;
+        return (now - s_Chord[slot].since[which] < CHORD_GRACE_MS) ? 1 : 0;
+    }
+    if (s_Chord[slot].since[which] != 0)
+    {   /* let go inside the grace, alone: the game still gets its press */
+        if (now - s_Chord[slot].since[which] < CHORD_GRACE_MS + 20)
+            s_Chord[slot].tapUntil[which] = now + CHORD_TAP_MS;
+        s_Chord[slot].since[which] = 0;
+    }
+    return (s_Chord[slot].tapUntil[which] != 0 && (s32) (s_Chord[slot].tapUntil[which] - now) > 0) ? 2 : 0;
+}
+
 /* One button / axis-direction / hat token held right now? Axes whose first poll
  * sat at an extreme are triggers and gate on trigger_threshold measured from
  * their rest end; sticks and other axes gate at 0x4000. */
@@ -338,7 +405,10 @@ static int inputEntryDown(SDL_Joystick *joy, int idx, const PadMapEntry *e)
     switch (e->kind)
     {
     case 'b':
-        return SDL_JoystickGetButton(joy, e->idx);
+    {
+        const int f = inputChordFilter(joy, idx, e->idx);   /* the overlay's shortcut */
+        return f == 1 ? 0 : f == 2 ? 1 : SDL_JoystickGetButton(joy, e->idx);
+    }
     case 'a':
         ax = inputMapAxis(idx, e->idx);   /* swap_sticks */
         v = SDL_JoystickGetAxis(joy, ax);
@@ -3538,6 +3608,7 @@ s32 portInputSetOption(const char *key, const char *value)
     if (SDL_strcmp(key, "rumble") == 0)             { s_OptRumble = SDL_atoi(value); return 1; }
     if (SDL_strcmp(key, "show_input") == 0)         { s_OptShowInput = SDL_atoi(value); return 1; }
     if (SDL_strcmp(key, "background_input") == 0)   { inputSetBgInput(SDL_atoi(value)); return 1; }
+    if (SDL_strcmp(key, "overlay_pad") == 0)        { SDL_AtomicSet(&s_OptOverlayPad, SDL_clamp(SDL_atoi(value), 0, 2)); return 1; }
     if (SDL_strncmp(key, "raphnet", 7) == 0 && (key[7] == '0' || key[7] == '1')
         && SDL_strcmp(key + 8, "_style") == 0)
     {   /* raphnet<chan>_style: auto, 1.1 .. 2.4, 2.1p2 .. 2.4p2 (see s_RaphnetStyle) */
@@ -7261,6 +7332,7 @@ s32 portInputOptionGet(const char *key, s32 *out)
     if (SDL_strcmp(key, "rumble") == 0)            { *out = s_OptRumble; return 1; }
     if (SDL_strcmp(key, "show_input") == 0)        { *out = s_OptShowInput; return 1; }
     if (SDL_strcmp(key, "background_input") == 0)  { *out = s_OptBgInput; return 1; }
+    if (SDL_strcmp(key, "overlay_pad") == 0)       { *out = SDL_AtomicGet(&s_OptOverlayPad); return 1; }
     return 0;
 }
 
@@ -7299,6 +7371,7 @@ s32 portInputOptionSet(const char *key, s32 v)
     if (SDL_strcmp(key, "rumble") == 0)            { s_OptRumble = v != 0; return 1; }
     if (SDL_strcmp(key, "show_input") == 0)        { s_OptShowInput = v != 0; return 1; }
     if (SDL_strcmp(key, "background_input") == 0)  { inputSetBgInput(v); return 1; }
+    if (SDL_strcmp(key, "overlay_pad") == 0)       { SDL_AtomicSet(&s_OptOverlayPad, SDL_clamp(v, 0, 2)); return 1; }
     return 0;
 }
 
@@ -8426,8 +8499,8 @@ void portInputMouseUpdate(void)
 
     {   /* the overlay is up: the pointer is its (it draws GE's crosshair); let go
          * of the lock and feed the game nothing */
-        extern int portOverlayIsOpen(void);
-        if (portOverlayIsOpen())
+        extern int portOverlayCapturesInput(void);
+        if (portOverlayCapturesInput())
         {
             if (s_MouseLocked)
             {
