@@ -72,6 +72,16 @@ s32 portMpSetCount(void);
 const char *portMpSetName(s32 i);
 const char *portMpSetCurrent(void);
 s32 portMpSetDelete(const char *name);
+/* port_profiles.c: a seat's name and control settings */
+s32 portProfileCount(void);
+const char *portProfileName(s32 i);
+const char *portProfileActive(s32 player);
+s32 portProfileSeatOf(const char *name);
+s32 portProfileLoad(s32 player, s32 i);
+s32 portProfileSave(s32 player, const char *name);
+void portProfileClear(s32 player);
+s32 portProfileDelete(s32 player, const char *name);
+void portProfileRescan(void);
 /* input_pc.c: the devices, and a pad's layouts */
 s32 portInputDeviceCount(void);
 const char *portInputDeviceLabel(s32 dev);
@@ -129,6 +139,14 @@ static OvPhoto sPhotos[OV_PHOTOS];
 static s32 sWset[8];                 /* the custom set being edited */
 static int sWsetLoaded;
 static s32 sBindDev;                 /* SETTINGS > BUTTONS: the device being edited */
+static s32 sProfSeat;                /* PLAYER > PROFILE: the seat shown offline */
+static int mySlot(void);
+
+/* the seat PLAYER > PROFILE works on: online, this machine's player */
+static int profSeat(void)
+{
+    return portNetInLobby() ? mySlot() : (int) sProfSeat;
+}
 
 /* "Mouse and Keyboard\n" -> the text without the menu font's newline */
 static void lineCopy(char *dst, size_t cap, const char *src)
@@ -339,6 +357,19 @@ static void build(int inStage, int inFrontMenus)
 
     buildBinds(m);
 
+    {   /* PLAYER > PROFILE */
+        int k;
+        m->profSeat = profSeat();
+        m->profSeatFixed = online;
+        snprintf(m->profActive, sizeof(m->profActive), "%s", portProfileActive(m->profSeat));
+        m->profCount = portProfileCount() < OV_PROFILES_MAX ? portProfileCount() : OV_PROFILES_MAX;
+        for (k = 0; k < m->profCount; k++)
+        {
+            snprintf(m->profiles[k].name, sizeof(m->profiles[k].name), "%s", portProfileName(k));
+            m->profiles[k].seat = portProfileSeatOf(m->profiles[k].name);
+        }
+    }
+
     {   /* GAME > SAVED MATCHES */
         int k;
         m->matchCount = portMpSetCount() < OV_SAVED_MAX ? portMpSetCount() : OV_SAVED_MAX;
@@ -469,6 +500,36 @@ static void run(const OvCmd *c, int inStage)
             break;
         case OV_CMD_MATCH_DELETE:
             portMpSetDelete(c->text);
+            break;
+        case OV_CMD_PROF_SEAT:
+            if (c->arg >= 0 && c->arg < 4) sProfSeat = c->arg;
+            break;
+        case OV_CMD_PROF_LOAD:
+        {
+            int k;
+            if (inStage)
+            {
+                portConLogf("ge: overlay: profile %s refused in a mission\n", c->text);
+                break;
+            }
+            for (k = 0; k < portProfileCount(); k++)
+            {
+                if (strcmp(portProfileName(k), c->text) == 0)
+                {
+                    portProfileLoad(profSeat(), k);
+                    break;
+                }
+            }
+            break;
+        }
+        case OV_CMD_PROF_SAVE:
+            portProfileSave(profSeat(), c->text);
+            break;
+        case OV_CMD_PROF_CLEAR:
+            portProfileClear(profSeat());
+            break;
+        case OV_CMD_PROF_DELETE:
+            portProfileDelete(profSeat(), c->text);
             break;
         case OV_CMD_BIND_DEV:
             portBindCaptureCancel();

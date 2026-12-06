@@ -1198,6 +1198,106 @@ void pickerPage(ImVec2 at, float w, float h)
     ImGui::EndChild();
 }
 
+/* PLAYER > PROFILE: a seat's name in a match, its controls and its agent, kept by name */
+char gProfName[24];
+int gProfAt[PORT_MPOV_CHOICES];   /* the profile row's choices -> profile indices (-1 = none) */
+int gProfDelAsk = -1;
+char gProfDelName[24];
+
+void profileSection(float rw)
+{
+    section("PROFILE");
+    label("KEEPS THE NAME SHOWN IN A MATCH, THE CONTROLS AND THE AGENT");
+    if (!gModel.profSeatFixed)
+    {   /* split screen: whose */
+        static PortMpOvRow r;
+        memset(&r, 0, sizeof(r));
+        snprintf(r.key, sizeof(r.key), "%s", "prof_seat");
+        snprintf(r.label, sizeof(r.label), "%s", "PLAYER");
+        r.count = 4;
+        for (int k = 0; k < 4; k++)
+            snprintf(r.choice[k], sizeof(r.choice[k]), "PLAYER %d", k + 1);
+        r.cur = gModel.profSeat;
+        snprintf(r.value, sizeof(r.value), "%s", r.choice[r.cur]);
+        const RowResult res = choiceRow(r, true, rw);
+        const int to = res.pick >= 0 ? res.pick : res.step != 0 ? stepChoice(r, res.step) : -1;
+        if (to >= 0 && to != r.cur)
+            send(OV_CMD_PROF_SEAT, to);
+    }
+    {
+        static PortMpOvRow r;
+        memset(&r, 0, sizeof(r));
+        snprintf(r.key, sizeof(r.key), "%s", "prof_name");
+        snprintf(r.label, sizeof(r.label), "%s", "PROFILE");
+        snprintf(r.choice[0], sizeof(r.choice[0]), "%s", "NONE");
+        gProfAt[0] = -1;
+        r.count = 1;
+        r.cur = 0;
+        for (int k = 0; k < gModel.profCount && r.count < PORT_MPOV_CHOICES; k++)
+        {
+            const int seat = gModel.profiles[k].seat;
+            if (seat >= 0 && seat != gModel.profSeat)
+                snprintf(r.choice[r.count], sizeof(r.choice[0]), "%s (P%d)", gModel.profiles[k].name, seat + 1);
+            else
+                snprintf(r.choice[r.count], sizeof(r.choice[0]), "%s", gModel.profiles[k].name);
+            if (strcmp(gModel.profiles[k].name, gModel.profActive) == 0)
+                r.cur = r.count;
+            gProfAt[r.count++] = k;
+        }
+        snprintf(r.value, sizeof(r.value), "%s", r.choice[r.cur]);
+        const RowResult res = choiceRow(r, true, rw);
+        const int to = res.pick >= 0 ? res.pick : res.step != 0 ? stepChoice(r, res.step) : -1;
+        if (to >= 0 && to != r.cur)
+        {
+            if (gProfAt[to] < 0)
+                send(OV_CMD_PROF_CLEAR);
+            else
+                send(OV_CMD_PROF_LOAD, 0, gModel.profiles[gProfAt[to]].name);
+        }
+    }
+    ImGui::Dummy(ImVec2(0, S(6)));
+    ImGui::PushFont(fontType, S(22));
+    ImGui::SetNextItemWidth(rw - S(140));
+    const bool enter = ImGui::InputTextWithHint("##profname", gModel.profActive[0] != '\0' ? gModel.profActive : "NEW PROFILE",
+                                                gProfName, sizeof(gProfName), ImGuiInputTextFlags_EnterReturnsTrue)
+                    || oskField("PROFILE NAME", gProfName, sizeof(gProfName), OSK_NAME);
+    ImGui::PopFont();
+    ImGui::SameLine();
+    if ((plainButton("SAVE", gProfName[0] != '\0') || enter) && gProfName[0] != '\0')
+    {
+        send(OV_CMD_PROF_SAVE, 0, gProfName);
+        gProfName[0] = '\0';
+    }
+    if (gModel.profActive[0] != '\0')
+    {
+        char lab[48];
+        snprintf(lab, sizeof(lab), "DELETE \"%s\"", gModel.profActive);
+        if (plainButton(lab) && gProfDelAsk < 0)
+        {
+            static char text[96];
+            snprintf(gProfDelName, sizeof(gProfDelName), "%s", gModel.profActive);
+            snprintf(text, sizeof(text), "%s and its match stats are deleted. The settings in use stay as they are.", gProfDelName);
+            PopupDesc d;
+            d.title = "DELETE THE PROFILE?";
+            d.text = text;
+            d.buttons[0].label = "DELETE";
+            d.buttons[0].primary = true;
+            d.buttons[1].label = "KEEP";
+            d.buttonCount = 2;
+            d.cancelButton = 1;
+            gProfDelAsk = popup(d);
+        }
+    }
+    if (gProfDelAsk >= 0)
+    {
+        const int a = result(gProfDelAsk);
+        if (a == 0)
+            send(OV_CMD_PROF_DELETE, 0, gProfDelName);
+        if (a != -1)
+            gProfDelAsk = -1;
+    }
+}
+
 void playerTab(const OvSnapshot &s, ImVec2 at, float w, float h)
 {
     if (gPicking)
@@ -1257,6 +1357,7 @@ void playerTab(const OvSnapshot &s, ImVec2 at, float w, float h)
         else if (res.step != 0)
             send(OV_CMD_OPTSTEP, res.step, r.key);
     }
+    profileSection(rightW - S(14));
     ImGui::EndChild();
 }
 

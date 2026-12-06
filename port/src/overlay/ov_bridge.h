@@ -90,7 +90,13 @@ enum OvCmdType
     /* GAME > SAVED MATCHES (Data/MatchSettings) */
     OV_CMD_MATCH_LOAD,   /* text = a saved match's name */
     OV_CMD_MATCH_SAVE,   /* text = the name to save the settings in force as */
-    OV_CMD_MATCH_DELETE  /* text = a saved match's name */
+    OV_CMD_MATCH_DELETE, /* text = a saved match's name */
+    /* PLAYER > PROFILE (port_profiles.c): a seat's name and control settings */
+    OV_CMD_PROF_SEAT,    /* arg = the seat (0-3) the section shows; offline only */
+    OV_CMD_PROF_LOAD,    /* text = a profile's name */
+    OV_CMD_PROF_SAVE,    /* text = the name to save the seat's settings as */
+    OV_CMD_PROF_CLEAR,   /* the seat plays without one */
+    OV_CMD_PROF_DELETE   /* text = a profile's name */
 };
 
 /* ---- the GAME / PLAYER / SETTINGS model (ov_model.c) ----------------------------------------- */
@@ -108,6 +114,7 @@ enum OvCmdType
 #define OV_DEVICES_MAX 9
 #define OV_BINDS_MAX   64
 #define OV_LAYOUTS_MAX 40
+#define OV_PROFILES_MAX 32
 
 /* a settings row: count < 0 is a stepper (too many values for a list: left / right) */
 typedef struct OvModel
@@ -150,6 +157,12 @@ typedef struct OvModel
     int matchCount;
     char matches[OV_SAVED_MAX][24];
     char matchCurrent[24];               /* the one last loaded or saved */
+    /* PLAYER > PROFILE */
+    int profSeat;                        /* the seat shown: online, this machine's */
+    int profSeatFixed;                   /* online: no other seat to pick */
+    char profActive[24];                 /* the seat's profile, "" = none */
+    int profCount;
+    struct { char name[24]; int seat; } profiles[OV_PROFILES_MAX];   /* .seat: who has it, -1 = free */
 } OvModel;
 
 /* portraits, decoded once from the player's ROM (RGBA8, top row first) */
