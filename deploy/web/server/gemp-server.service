@@ -1,0 +1,23 @@
+# The lobby + signaling server (net/server/server.js), which also serves the
+# page files. Installed by provision.sh as /etc/systemd/system/gemp-server.service.
+# It listens on every interface on 8077: keep 8077 closed in the firewall, nginx
+# in front takes 443.
+[Unit]
+Description=GoldeneyeMP lobby + signaling server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/gemp
+ExecStart=/usr/bin/node server.js 8077 /opt/gemp/www
+Restart=always
+RestartSec=3
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+MemoryMax=256M
+
+[Install]
+WantedBy=multi-user.target

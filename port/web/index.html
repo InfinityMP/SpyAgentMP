@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>GoldeneyeMP</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #ddd; font: 14px/1.4 system-ui, sans-serif; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  canvas { width: 100%; height: 100%; object-fit: contain; display: block; outline: none; image-rendering: auto; }
+  #gate { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #0b0b0b; text-align: center; padding: 24px; }
+  #gate h1 { margin: 0; font-size: 22px; letter-spacing: .06em; color: #e8c766; }
+  #gate p { margin: 0; max-width: 520px; color: #aaa; }
+  #gate label { cursor: pointer; padding: 10px 18px; border: 1px solid #e8c766; border-radius: 6px; color: #e8c766; }
+  #gate label:hover { background: #e8c76622; }
+  #gate input { display: none; }
+  #status { color: #8a8; min-height: 1.4em; }
+  #log { position: fixed; left: 0; right: 0; bottom: 0; max-height: 30vh; overflow: auto; margin: 0; padding: 6px 10px; font: 11px/1.3 ui-monospace, monospace; color: #9c9; background: #000c; display: none; white-space: pre-wrap; }
+  body.showlog #log { display: block; }
+  #lockhint { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 14px; border-radius: 6px; background: #000b; color: #e8c766; font-size: 13px; pointer-events: none; display: none; }
+  body.running:not(.locked) #lockhint { display: block; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas></div>
+<div id="gate">
+  <h1>GOLDENEYEMP</h1>
+  <p>Choose your own GoldenEye 007 (USA) cart image (.z64), or drop it on this page. It stays in this browser: it is stored locally and never uploaded.</p>
+  <label>Select ROM<input id="rom" type="file" accept=".z64,.n64,.v64,.bin"></label>
+  <div id="status">Loading engine…</div>
+</div>
+<pre id="log"></pre>
+<div id="lockhint">Click the game to capture the mouse &middot; Esc releases it</div>
+<script>
+'use strict';
+const ROM_PATH = '/gemp/Data/baserom.u.z64';
+const statusEl = document.getElementById('status');
+const logEl = document.getElementById('log');
+const gate = document.getElementById('gate');
+if (location.hash.includes('log')) document.body.classList.add('showlog');
+
+function log(line) {
+  logEl.textContent += line + '\n';
+  if (logEl.textContent.length > 200000) logEl.textContent = logEl.textContent.slice(-100000);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+let runtimeReady = false;
+let pendingRom = null;
+
+var Module = {
+  canvas: document.getElementById('canvas'),
+  // Debug switches from the URL, e.g. ?env=GE_STAGE=dam&env=GE_DIFF=0 (the
+  // game reads the same GE_* environment variables as on desktop).
+  preRun: [() => {
+    for (const kv of new URLSearchParams(location.search).getAll('env')) {
+      const i = kv.indexOf('=');
+      if (i > 0) Module.ENV[kv.slice(0, i)] = kv.slice(i + 1);
+    }
+  }],
+  print: (t) => { console.log(t); log(t); },
+  printErr: (t) => { console.warn(t); log(t); },
+  onRuntimeInitialized() {
+    runtimeReady = true;
+    const FS = Module.FS;
+    FS.mkdirTree('/gemp');
+    FS.mount(Module.IDBFS, {}, '/gemp');
+    FS.syncfs(true, (err) => {
+      if (err) log('storage: ' + err);
+      FS.mkdirTree('/gemp/Data');
+      let have = false;
+      try { have = FS.stat(ROM_PATH).size > 0; } catch (e) {}
+      statusEl.textContent = have ? 'ROM found in browser storage. Starting…' : 'Engine ready. Select or drop your ROM to start.';
+      if (have) start();
+      else if (pendingRom) installRom(pendingRom);
+    });
+  },
+};
+
+function installRom(bytes) {
+  const FS = Module.FS;
+  FS.writeFile(ROM_PATH, bytes);
+  GempSaves.sync((err) => { // saves.js: one IndexedDB write at a time
+    if (err) log('storage: ' + err); // still playable this session, just not remembered
+    statusEl.textContent = 'Starting…';
+    start();
+  });
+}
+
+async function takeFile(f) {
+  if (!f) { statusEl.textContent = 'No file selected.'; return; }
+  try {
+    statusEl.textContent = 'Reading ' + f.name + ' (' + (f.size / 1048576).toFixed(1) + ' MB)…';
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    if (bytes.length < 8 * 1048576) {
+      statusEl.textContent = f.name + ' is too small to be the GoldenEye cart (expected 12 MB).';
+      return;
+    }
+    statusEl.textContent = 'Storing ROM in this browser…';
+    if (runtimeReady) installRom(bytes); else { pendingRom = bytes; statusEl.textContent = 'ROM read; waiting for the engine…'; }
+  } catch (err) {
+    statusEl.textContent = 'Could not read the file: ' + err;
+    log('rom: ' + (err && err.stack || err));
+  }
+}
+document.getElementById('rom').addEventListener('change', (e) => takeFile(e.target.files[0]));
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => { e.preventDefault(); takeFile(e.dataTransfer.files[0]); });
+window.addEventListener('error', (e) => { statusEl.textContent = 'Error: ' + e.message; log('error: ' + e.message); });
+window.addEventListener('unhandledrejection', (e) => { statusEl.textContent = 'Error: ' + e.reason; log('error: ' + (e.reason && e.reason.stack || e.reason)); });
+
+// Mouse capture. Browsers only grant pointer lock from a user gesture, and
+// Escape always releases it, so the page (re)takes it on every click; the game
+// (input_pc.c, click-to-lock in the browser build) reads relative motion.
+// unadjustedMovement asks for raw, unaccelerated deltas where supported.
+function lockPointer() {
+  if (window.GempTouch && GempTouch.active) return; // touch controls own the screen (touch.js)
+  const c = Module.canvas;
+  if (document.pointerLockElement === c) return;
+  try {
+    const p = c.requestPointerLock({ unadjustedMovement: true });
+    if (p && p.catch) p.catch(() => c.requestPointerLock());
+  } catch (e) {
+    c.requestPointerLock();
+  }
+}
+document.addEventListener('pointerlockchange', () => {
+  document.body.classList.toggle('locked', document.pointerLockElement === Module.canvas);
+});
+
+function start() {
+  gate.style.display = 'none';
+  document.body.classList.add('running');
+  Module.canvas.addEventListener('mousedown', lockPointer);
+  const FS = Module.FS;
+  FS.chdir('/gemp');
+  // Saves, settings and profiles reach IndexedDB right after the game writes them
+  // (saves.js); this is only a safety net, through the same one-at-a-time queue.
+  setInterval(() => GempSaves.sync(), 5000);
+  Module.canvas.focus();
+  try {
+    Module.callMain([]);
+  } catch (err) {
+    // an unwind is ASYNCIFY suspending main to yield to the browser: normal
+    if (err !== 'unwind' && !(err && err.name === 'ExitStatus')) {
+      gate.style.display = '';
+      statusEl.textContent = 'The game stopped: ' + err;
+      log('callMain: ' + (err && err.stack || err));
+    }
+  }
+}
+</script>
+<script src="net.js"></script>
+<script src="saves.js"></script>
+<script src="touch.js"></script>
+<script async src="GEMP.js"></script>
+</body>
+</html>

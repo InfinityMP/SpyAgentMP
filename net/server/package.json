@@ -1,0 +1,9 @@
+{
+  "name": "gemp-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GoldeneyeMP lobby + WebRTC signaling server (also serves the browser build)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.18.0" }
+}

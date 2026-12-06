@@ -1,0 +1,201 @@
+/**
+ * net_match.c - match start and lifecycle (see net_match.h).
+ *
+ * Message owned here (reliable, host -> all):
+ *   NET_MSG_MATCH_START  u32 match, u64 seed, u16 length, length bytes of packed settings
+ */
+#include <stdlib.h>
+#include <string.h>
+#include "net_match.h"
+#include "net_core.h"
+#include "net_desync.h"
+#include "net_game.h"
+#include "net_lockstep.h"
+#include "net_message.h"
+#include "net_session.h"
+
+/* INPUT DELAY: how far ahead each machine sends its input, as TIME. A match
+ * steps exactly one field per tick (frametiming.c waitForNextFrame), so it is
+ * converted at MATCH_TICK_HZ whatever the machine's own tick rate: 55 ms = 4
+ * ticks (67 ms; it was 3, 50 ms, which home networks and 5G miss more often).
+ * The HOST picks it and sends it in the match start, because every machine
+ * must use the same delay (netLockstepBegin pre-fills the first `delay` ticks
+ * for everyone). */
+#define MATCH_TICK_HZ 60
+#define MATCH_INPUT_DELAY_MS 55
+#define MATCH_INPUT_DELAY_MIN 2
+#define MATCH_INPUT_DELAY_MAX 30
+
+extern OSTime osGetTime(void);
+
+static struct
+{
+    u32 matchId;
+    u64 seed;
+    u8 start[NET_MATCH_START_MAX];
+    s32 startLength;     /* > 0: a start waiting for the menus */
+    s32 armed;           /* the menus took it: begin at the match's stage load */
+    s32 inputDelay;      /* ticks, from the host's start (0 = none yet) */
+} s;
+
+/* the host's pick: MATCH_INPUT_DELAY_MS in match ticks, rounded up;
+ * GE_NETDELAY=<ticks> overrides it (testing high-latency links) */
+static s32 inputDelay(void)
+{
+    const char *e = getenv("GE_NETDELAY");
+    const s32 v = (e != NULL) ? atoi(e) : 0;
+    s32 d;
+
+    if (v > 0 && v < 60)
+    {
+        return v;
+    }
+    d = (MATCH_INPUT_DELAY_MS * MATCH_TICK_HZ + 999) / 1000;
+    return (d < MATCH_INPUT_DELAY_MIN) ? MATCH_INPUT_DELAY_MIN : (d > MATCH_INPUT_DELAY_MAX) ? MATCH_INPUT_DELAY_MAX : d;
+}
+
+static void onTick(s32 tick)
+{
+    netDesyncOnTick(tick);
+    if (tick > 0 && (tick % 600) == 0)
+    {   /* every 10 s: the health of the match */
+        const NetLockstepStats st = netLockstepStats();
+        netLog("match tick %d | stalls %d | desyncs %d | dropped %d", (int) tick, (int) st.stalls,
+               (int) netDesyncCount(), (int) st.dropped);
+    }
+}
+
+void netMatchHostStart(void)
+{
+    static u8 buf[NET_MATCH_START_MAX + 32];
+    NetWriter w;
+    s32 length;
+
+    if (!netSessionIsHost())
+    {
+        return;
+    }
+    length = netGameCaptureMatch(s.start, sizeof(s.start));
+    if (length <= 0)
+    {
+        netSessionSetStatus("could not pack the match settings");
+        return;
+    }
+    s.matchId = (u32) osGetTime() ^ ((u32) netSessionSelf() << 24);
+    s.seed = (u64) osGetTime() * 6364136223846793005ull + 1442695040888963407ull;
+    s.startLength = length;
+    s.inputDelay = inputDelay();
+
+    netWriterInit(&w, buf, sizeof(buf));
+    netWriteU8(&w, NET_MSG_MATCH_START);
+    netWriteU32(&w, s.matchId);
+    netWriteU64(&w, s.seed);
+    netWriteU8(&w, (u8) s.inputDelay);
+    netWriteU16(&w, (u16) length);
+    netWriteBytes(&w, s.start, length);
+    netCoreSend(0, NET_CH_RELIABLE, &w);
+    netSessionSetStatus("starting the match");
+}
+
+void netMatchOnMessage(s32 fromPeer, NetReader *r)
+{
+    u32 matchId;
+    u64 seed;
+    s32 delay;
+    s32 length;
+
+    if (fromPeer != netSessionHostPeer())
+    {
+        return;
+    }
+    matchId = netReadU32(r);
+    seed = netReadU64(r);
+    delay = netReadU8(r);
+    length = netReadU16(r);
+    if (r->failed || length <= 0 || length > (s32) sizeof(s.start))
+    {
+        return;
+    }
+    netReadBytes(r, s.start, length);
+    if (r->failed)
+    {
+        return;
+    }
+    s.matchId = matchId;
+    s.seed = seed;
+    s.inputDelay = (delay >= MATCH_INPUT_DELAY_MIN && delay <= MATCH_INPUT_DELAY_MAX) ? delay : inputDelay();
+    s.startLength = length;
+    netLog("the host started match %u", matchId);
+}
+
+s32 netMatchTakeStart(u8 *buf, s32 cap)
+{
+    const s32 n = s.startLength;
+
+    if (n <= 0 || n > cap || netSessionState() != NET_SESSION_LOBBY)
+    {
+        return 0;
+    }
+    memcpy(buf, s.start, (size_t) n);
+    s.startLength = 0;
+    s.armed = 1;
+    return n;
+}
+
+void netMatchStageBegin(s32 stage)
+{
+    NetLockstepConfig cfg;
+
+    /* the menus are a stage too: only the stage the start chose begins the match */
+    if (!s.armed || stage != netGameMatchStage())
+    {
+        return;
+    }
+    s.armed = 0;
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.matchId = s.matchId;
+    cfg.players = netGameMatchPlayers();
+    cfg.localSlot = netSessionLocalSlot();
+    cfg.inputDelay = (s.inputDelay > 0) ? s.inputDelay : inputDelay(); /* the host's, for everyone */
+    cfg.hooks.slotOfPeer = netSessionSlotOfPeer;
+    cfg.hooks.peerInSlot = netSessionPeerInSlot;
+    cfg.hooks.onTick = onTick;
+    if (cfg.localSlot < 0 || cfg.localSlot >= cfg.players)
+    {
+        netSessionSetStatus("no player slot for this machine - match not started");
+        return;
+    }
+
+    netGameSeed(s.seed);
+    netLockstepBegin(&cfg);
+    netDesyncBegin(s.matchId, cfg.players, cfg.localSlot);
+    netGameActionsNetMode(1);
+    netGameInstallPlayback(netLockstepPlayback, cfg.players);
+    netLog("match %u on stage %d: %d players, you are P%d, input delay %d ticks (%d ms)",
+           s.matchId, (int) stage, (int) cfg.players, (int) cfg.localSlot + 1, (int) cfg.inputDelay,
+           (int) (cfg.inputDelay * 1000 / MATCH_TICK_HZ));
+}
+
+void netMatchStageEnd(void)
+{
+    NetLockstepStats st;
+
+    /* not s.armed: leaving the menus to load the match unloads the menus' stage */
+    if (!netLockstepActive())
+    {
+        return;
+    }
+    st = netLockstepStats();
+    netGameRemovePlayback();
+    netGameActionsNetMode(0);
+    netDesyncEnd();
+    netLockstepEnd();
+    netLog("match %u over after %d ticks (%d stalls, %d desyncs)", s.matchId, (int) st.tick, (int) st.stalls,
+           (int) netDesyncCount());
+}
+
+s32 netMatchActive(void)
+{
+    return netLockstepActive();
+}
