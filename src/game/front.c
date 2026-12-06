@@ -8193,6 +8193,31 @@ static s32 portMpSetApply(const char *name)
     return TRUE;
 }
 
+#ifndef TARGET_N64
+/* the overlay's GAME > SAVED MATCHES (port_mpoverlay.h): Data/MatchSettings */
+int portMpOvMatchLoad(const char *name)
+{
+    return portMpSetApply(name);
+}
+
+int portMpOvMatchSave(const char *name)
+{
+    extern s32 portWsetCleanName(const char *in, char *out, s32 n);       /* port_wsets.c */
+    extern s32 portMpSetWrite(const char *name, const char *text);       /* port_mpsettings.c */
+    extern void portMpSetSetCurrent(const char *name);
+    static char text[4096];
+    char clean[24];
+
+    if (!portWsetCleanName(name, clean, (s32) sizeof(clean)) || portMpSetBuildText(clean, text, sizeof(text)) < 0
+        || !portMpSetWrite(clean, text))
+    {
+        return FALSE;
+    }
+    portMpSetSetCurrent(clean);
+    return TRUE;
+}
+#endif
+
 /* .gemp text in force (Load Settings, and the host's settings online); the
  * text is parsed in place */
 static s32 portMpSetApplyText(char *text)

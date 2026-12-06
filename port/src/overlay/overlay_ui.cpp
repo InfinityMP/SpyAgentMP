@@ -65,6 +65,8 @@ void claimLeftRight()
 
 bool gPickerFocus;
 bool gWsetEdit;               /* GAME: the custom weapon set's page is up */
+bool gMatchesUp;              /* GAME: the saved match settings' page is up */
+char gMatchName[24];
 char gWsetName[32];
 int gQuitAsk = -1;            /* the QUIT popup's id */
 
@@ -990,12 +992,67 @@ void wsetPage(ImVec2 at, float w, float h)
     ImGui::EndChild();
 }
 
+/* GAME > SAVED MATCHES: the settings in force saved by name, and loaded back */
+void matchesPage(ImVec2 at, float w, float h)
+{
+    const bool editable = gModel.gameEditable != 0;
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginChild("matches", ImVec2(w, h), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    heading("SAVED MATCHES");
+    label(editable ? "LOAD PUTS ONE IN FORCE: SCENARIO, ARENA, LIMITS, WEAPONS, TEAMS, HEALTH, RULES"
+                   : gModel.gameWhy);
+    ImGui::Dummy(ImVec2(0, S(6)));
+    if (gModel.matchCount == 0)
+        typed("%s", "None yet.");
+    for (int k = 0; k < gModel.matchCount; k++)
+    {
+        ImGui::PushID(k);
+        ImGui::PushFont(fontType, S(20));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(gModel.matches[k]);
+        ImGui::PopFont();
+        if (strcmp(gModel.matches[k], gModel.matchCurrent) == 0)
+        {
+            ImGui::SameLine();
+            label("(LOADED)");
+        }
+        ImGui::SameLine(w - S(230));
+        if (plainButton("LOAD", editable))
+            send(OV_CMD_MATCH_LOAD, 0, gModel.matches[k]);
+        ImGui::SameLine();
+        if (plainButton("DELETE"))
+            send(OV_CMD_MATCH_DELETE, 0, gModel.matches[k]);
+        ImGui::PopID();
+    }
+    section("SAVE THE MATCH IN FORCE");
+    ImGui::PushFont(fontType, S(22));
+    ImGui::SetNextItemWidth(w - S(180));
+    const bool enter = ImGui::InputTextWithHint("##mname", "QUICK DUEL", gMatchName, sizeof(gMatchName), ImGuiInputTextFlags_EnterReturnsTrue)
+                    || oskField("MATCH NAME", gMatchName, sizeof(gMatchName));
+    ImGui::PopFont();
+    ImGui::SameLine();
+    if ((plainButton("SAVE", gMatchName[0] != '\0') || enter) && gMatchName[0] != '\0')
+    {
+        send(OV_CMD_MATCH_SAVE, 0, gMatchName);
+        gMatchName[0] = '\0';
+    }
+    ImGui::Dummy(ImVec2(0, S(14)));
+    if (plainButton("< BACK TO THE MATCH"))
+        gMatchesUp = false;
+    ImGui::EndChild();
+}
+
 void gameTab(const OvSnapshot &s, ImVec2 at, float w, float h)
 {
     (void) s;
     if (gWsetEdit)
     {
         wsetPage(at, w, h);
+        return;
+    }
+    if (gMatchesUp)
+    {
+        matchesPage(at, w, h);
         return;
     }
     float top = at.y;
@@ -1010,6 +1067,9 @@ void gameTab(const OvSnapshot &s, ImVec2 at, float w, float h)
     ImGui::SetCursorScreenPos(ImVec2(at.x, top));
     ImGui::BeginChild("match", ImVec2(colW, at.y + h - top), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
     gameRows(PORT_MPOV_SEC_MATCH, PORT_MPOV_SEC_PLAYERS, colW - S(14));
+    ImGui::Dummy(ImVec2(0, S(12)));
+    if (plainButton("SAVED MATCHES..."))
+        gMatchesUp = true;
     ImGui::EndChild();
     ImGui::SetCursorScreenPos(ImVec2(at.x + colW + S(40), top));
     ImGui::BeginChild("rules", ImVec2(colW, at.y + h - top), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
@@ -1521,6 +1581,7 @@ extern "C" void ovUiOpened(int tab, int page)
     {   /* tests: GE_OVERLAY=wset opens the custom weapon set's page */
         const char *e = getenv("GE_OVERLAY");
         if (e != nullptr && e[0] == 'w' && tab == PORT_OVERLAY_TAB_GAME) gWsetEdit = true;
+        if (e != nullptr && e[0] == 'g' && e[1] == 'm' && tab == PORT_OVERLAY_TAB_GAME) gMatchesUp = true;   /* "gmatches" */
         if (e != nullptr && e[0] == 's' && e[1] == 'b' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = kButtonsCat;   /* "sbuttons" */
         if (e != nullptr && e[0] == 's' && e[1] == 'g' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = 4;             /* "sgameplay" */
     }

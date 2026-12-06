@@ -86,7 +86,11 @@ enum OvCmdType
     OV_CMD_BIND_RESET,   /* every row of the device back to its defaults */
     OV_CMD_LAYOUT_APPLY, /* arg = a layout's index */
     OV_CMD_LAYOUT_SAVE,  /* text = its name */
-    OV_CMD_LAYOUT_DELETE /* arg = a saved layout's index */
+    OV_CMD_LAYOUT_DELETE, /* arg = a saved layout's index */
+    /* GAME > SAVED MATCHES (Data/MatchSettings) */
+    OV_CMD_MATCH_LOAD,   /* text = a saved match's name */
+    OV_CMD_MATCH_SAVE,   /* text = the name to save the settings in force as */
+    OV_CMD_MATCH_DELETE  /* text = a saved match's name */
 };
 
 /* ---- the GAME / PLAYER / SETTINGS model (ov_model.c) ----------------------------------------- */
@@ -142,6 +146,10 @@ typedef struct OvModel
     int layoutCount;                     /* a pad's layouts (presets and saved) */
     struct { char name[40]; int user, fits; } layouts[OV_LAYOUTS_MAX];
     int layoutInUse;                     /* -1: none matches */
+    /* GAME > SAVED MATCHES */
+    int matchCount;
+    char matches[OV_SAVED_MAX][24];
+    char matchCurrent[24];               /* the one last loaded or saved */
 } OvModel;
 
 /* portraits, decoded once from the player's ROM (RGBA8, top row first) */

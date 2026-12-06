@@ -57,6 +57,11 @@ const char *portMpOvCheatName(int k);
 int portMpOvCheatOn(int k);
 void portMpOvCheatSet(int k, int on);
 
+/* saved match settings (Data/MatchSettings/<name>.gemp, port_mpsettings.c lists
+ * them): put one in force, or save the settings in force. 1 = done */
+int portMpOvMatchLoad(const char *name);
+int portMpOvMatchSave(const char *name);
+
 /* the characters, in the pickers' order */
 int portMpOvCharCount(void);
 int portMpOvCharAt(int pos);                    /* -> mp_chr_setup index */

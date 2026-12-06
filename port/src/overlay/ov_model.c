@@ -67,6 +67,11 @@ s32 portBindCaptureTick(void);
 void portBindCaptureCancel(void);
 s32 portBindUnbind(s32 dev, s32 i);
 void portBindResetDefaults(s32 dev);
+/* port_mpsettings.c: the saved match settings */
+s32 portMpSetCount(void);
+const char *portMpSetName(s32 i);
+const char *portMpSetCurrent(void);
+s32 portMpSetDelete(const char *name);
 /* input_pc.c: the devices, and a pad's layouts */
 s32 portInputDeviceCount(void);
 const char *portInputDeviceLabel(s32 dev);
@@ -334,6 +339,13 @@ static void build(int inStage, int inFrontMenus)
 
     buildBinds(m);
 
+    {   /* GAME > SAVED MATCHES */
+        int k;
+        m->matchCount = portMpSetCount() < OV_SAVED_MAX ? portMpSetCount() : OV_SAVED_MAX;
+        for (k = 0; k < m->matchCount; k++) snprintf(m->matches[k], sizeof(m->matches[k]), "%s", portMpSetName(k));
+        snprintf(m->matchCurrent, sizeof(m->matchCurrent), "%s", portMpSetCurrent());
+    }
+
     m->slot = mySlot();
     m->playerChar = portMpOvPlayerChar(m->slot);
     m->localAvailable = portMpEntryLocalAvailable();
@@ -436,6 +448,27 @@ static void run(const OvCmd *c, int inStage)
         case OV_CMD_WSET_DELETE:
             portWsetDelete(c->text);
             portWsetRescan();
+            break;
+        case OV_CMD_MATCH_LOAD:
+            if (inStage || portNetMatchActive() || (portNetInLobby() && !portNetIsHost()))
+            {
+                portConLogf("ge: overlay: loading %s refused (not this machine's to change now)\n", c->text);
+                break;
+            }
+            if (!portMpOvMatchLoad(c->text))
+            {
+                portConLogf("ge: overlay: cannot load match settings %s\n", c->text);
+            }
+            else
+            {   /* the custom weapon set came with it: the editor starts from the set in force */
+                portMpWeaponSetItems(getMPWeaponSet(), sWset);
+            }
+            break;
+        case OV_CMD_MATCH_SAVE:
+            portMpOvMatchSave(c->text);
+            break;
+        case OV_CMD_MATCH_DELETE:
+            portMpSetDelete(c->text);
             break;
         case OV_CMD_BIND_DEV:
             portBindCaptureCancel();
