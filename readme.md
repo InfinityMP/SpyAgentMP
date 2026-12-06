@@ -6,6 +6,8 @@ This is a video game about Jimothy's presumed-dead best friend Jarvis turns out 
 
 GoldeneyeMP is a work-in-progress PC port of GE, built from the N64 decompilation. It runs on Windows and Linux and reads its game data from your own copy of the US cart.
 
+Part of [Infinity](https://github.com/InfinityMP): find players, get help and hear about releases first on the **[GoldeneyeMP Discord](https://discord.gg/RSKcUhEQvj)**. Don't ask for or share ROMs there.
+
 ## AI Disclaimer
 
 Claude was used in the making of this project. If you don't agree with this, please do not download either the executables or the source.
@@ -51,8 +53,8 @@ The commands below are for a Linux shell. On Windows, run them in WSL:
 2. Open the Ubuntu terminal and clone the repository inside WSL, not under `/mnt/c` (much faster):
    ```
    cd ~
-   git clone https://github.com/InfinityMP/goldeneyemp.git
-   cd goldeneyemp
+   git clone https://github.com/InfinityMP/GoldeneyeMP.git
+   cd GoldeneyeMP
    ```
 
 ### Build steps
