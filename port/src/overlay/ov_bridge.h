@@ -76,7 +76,17 @@ enum OvCmdType
     OV_CMD_WSET_LOAD,    /* text = a saved set's name */
     OV_CMD_WSET_SAVE,    /* text = the name to save it as */
     OV_CMD_WSET_DELETE,  /* text = a saved set's name */
-    OV_CMD_QUIT          /* leave the game */
+    OV_CMD_QUIT,         /* leave the game */
+    /* SETTINGS > BUTTONS (ov_model.c, port_watchpages.c's bind API) */
+    OV_CMD_BIND_DEV,     /* arg = the device to edit (0 = mouse and keyboard) */
+    OV_CMD_BIND_MODE,    /* a pad: port controls <-> the N64 control styles */
+    OV_CMD_BIND_ARM,     /* arg = the row: the next key / button pressed binds it */
+    OV_CMD_BIND_CANCEL,
+    OV_CMD_BIND_CLEAR,   /* arg = the row: unbound */
+    OV_CMD_BIND_RESET,   /* every row of the device back to its defaults */
+    OV_CMD_LAYOUT_APPLY, /* arg = a layout's index */
+    OV_CMD_LAYOUT_SAVE,  /* text = its name */
+    OV_CMD_LAYOUT_DELETE /* arg = a saved layout's index */
 };
 
 /* ---- the GAME / PLAYER / SETTINGS model (ov_model.c) ----------------------------------------- */
@@ -91,6 +101,9 @@ enum OvCmdType
 #define OV_PHOTOS     16
 #define OV_WEAPONS_MAX 48
 #define OV_SAVED_MAX   50
+#define OV_DEVICES_MAX 9
+#define OV_BINDS_MAX   64
+#define OV_LAYOUTS_MAX 40
 
 /* a settings row: count < 0 is a stepper (too many values for a list: left / right) */
 typedef struct OvModel
@@ -119,6 +132,16 @@ typedef struct OvModel
     int savedCount;
     char saved[OV_SAVED_MAX][32];
     char savedCurrent[32];               /* the saved set last loaded or saved */
+    /* SETTINGS > BUTTONS: one device's binds */
+    int devCount, bindDev;               /* device 0 = mouse and keyboard, then each pad */
+    char devNames[OV_DEVICES_MAX][48];
+    int bindCanMode, bindN64;            /* a pad: which list it binds (port / N64 styles) */
+    int bindCount;
+    struct { char label[40]; char value[40]; } binds[OV_BINDS_MAX];
+    int bindCapRow;                      /* the row waiting for a press, or -1 */
+    int layoutCount;                     /* a pad's layouts (presets and saved) */
+    struct { char name[40]; int user, fits; } layouts[OV_LAYOUTS_MAX];
+    int layoutInUse;                     /* -1: none matches */
 } OvModel;
 
 /* portraits, decoded once from the player's ROM (RGBA8, top row first) */

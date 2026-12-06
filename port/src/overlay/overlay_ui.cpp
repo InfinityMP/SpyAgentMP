@@ -29,6 +29,7 @@
 #include "ov_bridge.h"
 #include "ov_kit.h"
 #include "ov_osk.h"
+#include "ov_pads.h"
 #include "overlay_theme.h"
 
 using namespace ov;
@@ -1199,19 +1200,214 @@ void playerTab(const OvSnapshot &s, ImVec2 at, float w, float h)
     ImGui::EndChild();
 }
 
+/* ---- SETTINGS > BUTTONS: one device's binds ---------------------------------------------- */
+
+constexpr int kButtonsCat = OV_SET_CATS;   /* after the option pages */
+int gResetAsk = -1;                        /* RESET TO DEFAULTS' popup */
+int gLayoutAt[PORT_MPOV_CHOICES];          /* the layout row's choices -> layout indices */
+char gLayoutName[40];
+
+/* LABEL ............ KEY, A / Enter / a click: the next press binds it */
+void bindRow(int i, float width)
+{
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float h = S(38);
+    const ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + width, a.y + h);
+    const bool waiting = gModel.bindCapRow == i;
+    ImGui::PushID(i);
+    if (ImGui::InvisibleButton("bind", ImVec2(width, h), ImGuiButtonFlags_EnableNav) && !waiting)
+    {
+        send(OV_CMD_BIND_ARM, i);
+        gModel.bindCapRow = i;   /* shown at once; the capture arms on the next tick */
+    }
+    const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused() || waiting;
+    if (ImGui::IsItemFocused() && !waiting && gModel.bindCapRow < 0
+        && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceLeft, false) || ImGui::IsKeyPressed(ImGuiKey_Delete, false)
+            || ImGui::IsKeyPressed(ImGuiKey_Backspace, false)))
+    {
+        send(OV_CMD_BIND_CLEAR, i);
+    }
+    if (lit)
+    {
+        dl->AddRectFilled(a, b, alpha(STAMP, waiting ? 0.16f : 0.08f));
+        dl->AddRectFilled(a, ImVec2(a.x + S(4), b.y), STAMP);
+    }
+    const char *lab = gModel.binds[i].label;
+    const ImVec2 ls = fontUi->CalcTextSizeA(S(21), FLT_MAX, 0, lab);
+    dl->AddText(fontUi, S(21), ImVec2(a.x + S(14), a.y + (h - ls.y) * 0.5f), INK, lab);
+    const bool blink = fmod(ImGui::GetTime(), 0.9) < 0.6;
+    const char *value = waiting ? (gModel.bindDev == 0 ? "PRESS A KEY..." : "PRESS A BUTTON...") : gModel.binds[i].value;
+    const bool unbound = !waiting && (strcmp(value, "unbound") == 0 || strcmp(value, "N/A") == 0);
+    const ImVec2 vs = fontType->CalcTextSizeA(S(20), FLT_MAX, 0, value);
+    dl->AddText(fontType, S(20), ImVec2(b.x - S(14) - vs.x, a.y + (h - vs.y) * 0.5f),
+                waiting ? (blink ? STAMP : alpha(STAMP, 0.35f)) : unbound ? INK_DIM : INK, value);
+    ImGui::PopID();
+    dl->AddLine(ImVec2(a.x, b.y), b, alpha(INK, 0.10f), S(1));
+}
+
+void buttonsPage(ImVec2 at, float w, float h)
+{
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const bool waiting = gModel.bindCapRow >= 0;
+    const float footH = S(44);
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginChild("buttons", ImVec2(w, h - footH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    const float rw = w - S(14);
+    section("BUTTONS");
+    ImGui::BeginDisabled(waiting);
+
+    {   /* the device being bound */
+        static PortMpOvRow r;
+        memset(&r, 0, sizeof(r));
+        snprintf(r.key, sizeof(r.key), "%s", "bind_dev");
+        snprintf(r.label, sizeof(r.label), "%s", "DEVICE");
+        snprintf(r.value, sizeof(r.value), "%s", gModel.devNames[gModel.bindDev]);
+        r.count = gModel.devCount < PORT_MPOV_CHOICES ? gModel.devCount : PORT_MPOV_CHOICES;
+        r.cur = gModel.bindDev;
+        for (int k = 0; k < r.count; k++)
+            snprintf(r.choice[k], sizeof(r.choice[k]), "%s", gModel.devNames[k]);
+        const RowResult res = choiceRow(r, r.count > 1, rw);
+        const int to = res.pick >= 0 ? res.pick : res.step != 0 ? stepChoice(r, res.step) : -1;
+        if (to >= 0 && to != gModel.bindDev)
+            send(OV_CMD_BIND_DEV, to);
+    }
+    if (gModel.bindCanMode)
+    {   /* a pad: the port's own controls, or Rare's N64 control styles */
+        static PortMpOvRow r;
+        memset(&r, 0, sizeof(r));
+        snprintf(r.key, sizeof(r.key), "%s", "bind_mode");
+        snprintf(r.label, sizeof(r.label), "%s", "CONTROLS");
+        snprintf(r.choice[0], sizeof(r.choice[0]), "%s", "MODERN");
+        snprintf(r.choice[1], sizeof(r.choice[1]), "%s", "N64 CONTROL STYLES");
+        r.count = 2;
+        r.cur = gModel.bindN64 ? 1 : 0;
+        snprintf(r.value, sizeof(r.value), "%s", r.choice[r.cur]);
+        const RowResult res = choiceRow(r, true, rw);
+        if ((res.pick >= 0 && res.pick != r.cur) || res.step != 0)
+            send(OV_CMD_BIND_MODE);
+    }
+    if (gModel.bindDev > 0 && gModel.layoutCount > 0)
+    {   /* a pad: a whole layout at once (the ones written for it, and the player's own) */
+        static PortMpOvRow r;
+        memset(&r, 0, sizeof(r));
+        snprintf(r.key, sizeof(r.key), "%s", "bind_layout");
+        snprintf(r.label, sizeof(r.label), "%s", "LAYOUT");
+        r.cur = -1;
+        for (int k = 0; k < gModel.layoutCount && r.count < PORT_MPOV_CHOICES; k++)
+        {
+            if (!gModel.layouts[k].fits && !gModel.layouts[k].user && k != gModel.layoutInUse)
+                continue;
+            if (k == gModel.layoutInUse)
+                r.cur = r.count;
+            gLayoutAt[r.count] = k;
+            snprintf(r.choice[r.count], sizeof(r.choice[0]), "%s%s", gModel.layouts[k].name, gModel.layouts[k].user ? " (SAVED)" : "");
+            r.count++;
+        }
+        snprintf(r.value, sizeof(r.value), "%s", r.cur >= 0 ? r.choice[r.cur] : "CUSTOM");
+        if (r.count > 0)
+        {
+            const RowResult res = choiceRow(r, true, rw);
+            const int to = res.pick >= 0 ? res.pick : res.step != 0 ? stepChoice(r, res.step) : -1;
+            if (to >= 0 && to != r.cur)
+                send(OV_CMD_LAYOUT_APPLY, gLayoutAt[to]);
+        }
+    }
+    ImGui::EndDisabled();
+
+    ImGui::Dummy(ImVec2(0, S(8)));
+    for (int i = 0; i < gModel.bindCount; i++)
+    {
+        ImGui::BeginDisabled(waiting && gModel.bindCapRow != i);
+        bindRow(i, rw);
+        ImGui::EndDisabled();
+    }
+
+    ImGui::Dummy(ImVec2(0, S(14)));
+    ImGui::BeginDisabled(waiting);
+    if (gModel.bindDev > 0)
+    {
+        section("SAVE AS A LAYOUT");
+        ImGui::PushFont(fontType, S(22));
+        ImGui::SetNextItemWidth(rw - S(140));
+        const bool enter = ImGui::InputTextWithHint("##layoutname", "MY LAYOUT", gLayoutName, sizeof(gLayoutName), ImGuiInputTextFlags_EnterReturnsTrue)
+                        || oskField("LAYOUT NAME", gLayoutName, sizeof(gLayoutName));
+        ImGui::PopFont();
+        ImGui::SameLine();
+        if ((plainButton("SAVE", gLayoutName[0] != '\0') || enter) && gLayoutName[0] != '\0')
+        {
+            send(OV_CMD_LAYOUT_SAVE, 0, gLayoutName);
+            gLayoutName[0] = '\0';
+        }
+        const int in = gModel.layoutInUse;
+        if (in >= 0 && gModel.layouts[in].user)
+        {
+            char lab[64];
+            snprintf(lab, sizeof(lab), "DELETE \"%s\"", gModel.layouts[in].name);
+            if (plainButton(lab))
+                send(OV_CMD_LAYOUT_DELETE, in);
+        }
+    }
+    ImGui::Dummy(ImVec2(0, S(6)));
+    if (plainButton("RESET TO DEFAULTS") && gResetAsk < 0)
+    {
+        PopupDesc d;
+        d.title = "RESET THE BUTTONS?";
+        d.text = gModel.bindDev == 0 ? "Every key and mouse button goes back to its default."
+                                     : "Every button of this controller goes back to its default.";
+        d.buttons[0].label = "RESET";
+        d.buttons[0].primary = true;
+        d.buttons[1].label = "KEEP";
+        d.buttonCount = 2;
+        d.cancelButton = 1;
+        gResetAsk = popup(d);
+    }
+    ImGui::EndDisabled();
+    if (gResetAsk >= 0)
+    {
+        const int a = result(gResetAsk);
+        if (a == 0)
+            send(OV_CMD_BIND_RESET);
+        if (a != -1)
+            gResetAsk = -1;
+    }
+    ImGui::EndChild();
+
+    /* the footer: what the buttons do here, in the device's glyphs */
+    const float gh = S(24);
+    ImVec2 p(at.x, at.y + h - footH + S(12));
+    if (waiting)
+    {
+        const char *how = gModel.bindDev == 0 ? "PRESS THE KEY OR MOUSE BUTTON TO USE.   ESC: CANCEL"
+                                              : "PRESS THE BUTTON TO USE.   HOLD IT: CLEAR.   ESC: CANCEL";
+        dl->AddText(fontUi, S(18), p, STAMP, how);
+    }
+    else if (padFamily() == PadFamily::Keyboard)
+    {
+        dl->AddText(fontUi, S(18), p, INK_DIM, "ENTER OR CLICK: REBIND   DELETE: CLEAR");
+    }
+    else
+    {
+        p.x += prompt(dl, p, ImGuiKey_GamepadFaceDown, "REBIND", gh) + S(22);
+        prompt(dl, p, ImGuiKey_GamepadFaceLeft, "CLEAR", gh);
+    }
+}
+
 /* ---- SETTINGS ------------------------------------------------------------------------------ */
 
 void settingsTab(ImVec2 at, float w, float h)
 {
     ImDrawList *dl = ImGui::GetWindowDrawList();
+    constexpr int kSetPages = OV_SET_CATS + 1;   /* the option pages, then BUTTONS */
+    if (gModel.bindCapRow >= 0)
+        gSetCat = kButtonsCat;   /* a row waits for a press: stay on it */
 
     /* the pages: LT / RT, Z / C, or a click */
     if (!ImGui::IsAnyItemActive() && !capturing() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
     {
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadL2, false) || ImGui::IsKeyPressed(ImGuiKey_Z, false))
-            gSetCat = (gSetCat + OV_SET_CATS - 1) % OV_SET_CATS;
+            gSetCat = (gSetCat + kSetPages - 1) % kSetPages;
         else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR2, false) || ImGui::IsKeyPressed(ImGuiKey_C, false))
-            gSetCat = (gSetCat + 1) % OV_SET_CATS;
+            gSetCat = (gSetCat + 1) % kSetPages;
     }
     const float listW = S(230);
     const float glyphH = S(24);
@@ -1219,9 +1415,10 @@ void settingsTab(ImVec2 at, float w, float h)
     prompt(dl, ImVec2(at.x + listW - S(60), at.y), ImGuiKey_GamepadR2, nullptr, glyphH);
     ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + glyphH + S(12)));
     ImGui::BeginGroup();
-    for (int c = 0; c < OV_SET_CATS; c++)
+    for (int c = 0; c < kSetPages; c++)
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
+        const char *name = c == kButtonsCat ? "BUTTONS" : ovSetCategory[c];
         ImGui::PushID(c);
         if (ImGui::InvisibleButton("cat", ImVec2(listW, S(46))))
         {
@@ -1235,7 +1432,7 @@ void settingsTab(ImVec2 at, float w, float h)
             dl->AddRectFilled(p, ImVec2(p.x + listW, p.y + S(46)), alpha(INK, 0.08f));
             dl->AddRectFilled(p, ImVec2(p.x + S(5), p.y + S(46)), STAMP);
         }
-        dl->AddText(fontUi, S(23), ImVec2(p.x + S(18), p.y + S(11)), on ? INK : hov ? INK : INK_DIM, ovSetCategory[c]);
+        dl->AddText(fontUi, S(23), ImVec2(p.x + S(18), p.y + S(11)), on ? INK : hov ? INK : INK_DIM, name);
     }
     ImGui::EndGroup();
     /* leaving the game: under the pages, asked first */
@@ -1265,6 +1462,11 @@ void settingsTab(ImVec2 at, float w, float h)
     const float rightW = at.x + w - rightX;
     const float helpH = S(80);
     dl->AddLine(ImVec2(rightX - S(20), at.y), ImVec2(rightX - S(20), at.y + h), IM_COL32(38, 32, 22, 50), S(2));
+    if (gSetCat == kButtonsCat)
+    {
+        buttonsPage(ImVec2(rightX, at.y), rightW, h);
+        return;
+    }
     ImGui::SetCursorScreenPos(ImVec2(rightX, at.y));
     static int helpRow = -1;
     int nowHelp = -1;
@@ -1319,6 +1521,7 @@ extern "C" void ovUiOpened(int tab, int page)
     {   /* tests: GE_OVERLAY=wset opens the custom weapon set's page */
         const char *e = getenv("GE_OVERLAY");
         if (e != nullptr && e[0] == 'w' && tab == PORT_OVERLAY_TAB_GAME) gWsetEdit = true;
+        if (e != nullptr && e[0] == 's' && e[1] == 'b' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = kButtonsCat;   /* "sbuttons" */
     }
     if (page >= 0 && page < PORT_OVERLAY_PAGE_CHARS)
     {

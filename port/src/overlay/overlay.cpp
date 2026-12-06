@@ -26,6 +26,7 @@
 
 extern "C" void portConLogf(const char *fmt, ...);   /* port_console.c */
 extern "C" int portInputOverlayPadChord(void);         /* input_pc.c: overlay_pad */
+extern "C" int portBindCaptureActive(void);            /* port_watchpages.c: a row waits for a press */
 extern "C" int portConIsOpen(void);                  /* the tilde console holds text input too */
 extern "C" int portTextInputActive(void);            /* video.c: the game's name entry, likewise */
 
@@ -368,6 +369,42 @@ extern "C" int portOverlayOnEvent(const void *sdlEvent)
 
     noteDevice(ev);
 
+    /* SETTINGS > BUTTONS is waiting for a press: the capture reads the keyboard,
+     * mouse and pads itself, so the overlay hears nothing until it is done (no
+     * F1, no navigation). Esc gives up - on a pad's row too, which has no cancel
+     * button of its own (every button can be bound). */
+    if (open && portBindCaptureActive())
+    {
+        if (ev->type == SDL_KEYDOWN && ev->key.keysym.sym == SDLK_ESCAPE && !ev->key.repeat)
+        {
+            OvCmd c = {};
+            c.type = OV_CMD_BIND_CANCEL;
+            ovBridgePush(&c);
+        }
+        switch (ev->type)
+        {
+            case SDL_KEYDOWN: case SDL_KEYUP: case SDL_TEXTINPUT:
+            case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEWHEEL:
+                return 1;
+            case SDL_CONTROLLERBUTTONDOWN:
+                if (ev->cbutton.button == SDL_CONTROLLER_BUTTON_BACK) gPadBack = true;
+                if (ev->cbutton.button == SDL_CONTROLLER_BUTTON_START) gPadStart = true;
+                if (ev->cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK) gPadL3 = true;
+                if (ev->cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) gPadR3 = true;
+                return 0;
+            case SDL_CONTROLLERBUTTONUP:
+                if (ev->cbutton.button == SDL_CONTROLLER_BUTTON_BACK) gPadBack = false;
+                if (ev->cbutton.button == SDL_CONTROLLER_BUTTON_START) gPadStart = false;
+                if (ev->cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK) gPadL3 = false;
+                if (ev->cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) gPadR3 = false;
+                return 0;
+            case SDL_CONTROLLERAXISMOTION:
+                return 0;
+            default:
+                break;   /* motion, focus: as usual */
+        }
+    }
+
     /* F1, GUIDE, and the pad shortcut chosen in Settings (overlay_pad): the overlay itself */
     bool toggle = false;
     if (ev->type == SDL_KEYDOWN && ev->key.keysym.sym == SDLK_F1 && !ev->key.repeat)
@@ -610,6 +647,17 @@ extern "C" void portOverlayRender(void *window)
         }
     }
     wasCapturing = capture;
+    {   /* a bind capture started or ended: what ImGui thought was held (the A
+         * that armed the row) never got its release, and the d-pad state is stale */
+        static bool wasBinding;
+        const bool binding = portBindCaptureActive() != 0;
+        if (binding != wasBinding && gImInit)
+        {
+            ImGui::GetIO().ClearInputKeys();
+            for (int d = 0; d < 4; d++) gStickDir[d] = gDpadDir[d] = 0;
+        }
+        wasBinding = binding;
+    }
     if (!open)
     {
         wasOpen = false;

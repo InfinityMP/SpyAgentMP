@@ -8515,7 +8515,11 @@ void portInputMouseUpdate(void)
             {
                 SDL_ShowCursor(SDL_DISABLE);
             }
-            s_MouseButtons = 0;
+            {   /* ...but its BUTTONS page binding a row hears the mouse buttons (the
+                 * click that armed it is a release, so it is not taken) */
+                extern s32 portBindCaptureActive(void);
+                s_MouseButtons = portBindCaptureActive() ? SDL_GetMouseState(NULL, NULL) : 0;
+            }
             s_MouseDX = s_MouseDY = 0;
             s_MouseAccDX = s_MouseAccDY = 0;
             s_MouseMoved = 0;

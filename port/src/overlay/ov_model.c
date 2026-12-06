@@ -53,6 +53,33 @@ void portMpWeaponSetItems(s32 set, s32 items[8]);
 void portMpWeaponCustomApply(const s32 items[8]);
 s32 portMpWeaponIsCustom(void);
 s32 getMPWeaponSet(void);
+/* port_watchpages.c: the bind API (device, row), shared by every screen that binds */
+s32 portBindCount(s32 dev);
+const char *portBindLabel(s32 dev, s32 i);
+const char *portBindValueText(s32 dev, s32 i);
+s32 portBindModeIsN64(s32 dev);
+s32 portBindModeCanN64(s32 dev);
+void portBindModeToggle(s32 dev);
+s32 portBindCaptureActive(void);
+s32 portBindCapturingRow(s32 i);
+s32 portBindCaptureBegin(s32 dev, s32 i);
+s32 portBindCaptureTick(void);
+void portBindCaptureCancel(void);
+s32 portBindUnbind(s32 dev, s32 i);
+void portBindResetDefaults(s32 dev);
+/* input_pc.c: the devices, and a pad's layouts */
+s32 portInputDeviceCount(void);
+const char *portInputDeviceLabel(s32 dev);
+s32 portInputDeviceSlot(s32 dev);
+s32 portInputDeviceIsRaphnet(s32 dev);
+s32 portInputLayoutCount(void);
+const char *portInputLayoutName(s32 i);
+s32 portInputLayoutIsUser(s32 i);
+s32 portInputLayoutFitsSlot(s32 slot, s32 i);
+s32 portInputLayoutInUse(s32 dev);
+s32 portInputLayoutApply(s32 dev, s32 i);
+s32 portInputLayoutSaveCurrent(s32 dev, const char *name);
+s32 portInputLayoutDelete(s32 i);
 
 /* front.c exports the weapons' names for the editor (portMpOvWeaponName);
  * until it does, the catalogue shows item numbers */
@@ -96,6 +123,58 @@ static int sPhotosReady;             /* under the bridge lock */
 static OvPhoto sPhotos[OV_PHOTOS];
 static s32 sWset[8];                 /* the custom set being edited */
 static int sWsetLoaded;
+static s32 sBindDev;                 /* SETTINGS > BUTTONS: the device being edited */
+
+/* "Mouse and Keyboard\n" -> the text without the menu font's newline */
+static void lineCopy(char *dst, size_t cap, const char *src)
+{
+    snprintf(dst, cap, "%s", src != NULL ? src : "");
+    dst[strcspn(dst, "\n")] = '\0';
+}
+
+static void buildBinds(OvModel *m)
+{
+    int k;
+
+    m->devCount = portInputDeviceCount() < OV_DEVICES_MAX ? portInputDeviceCount() : OV_DEVICES_MAX;
+    if (sBindDev >= m->devCount)
+    {
+        sBindDev = 0;   /* that pad went away */
+    }
+    m->bindDev = sBindDev;
+    for (k = 0; k < m->devCount; k++)
+    {
+        lineCopy(m->devNames[k], sizeof(m->devNames[k]), portInputDeviceLabel(k));
+    }
+    m->bindCanMode = portBindModeCanN64(sBindDev) && !portInputDeviceIsRaphnet(sBindDev);
+    m->bindN64 = portBindModeIsN64(sBindDev);
+    m->bindCount = portBindCount(sBindDev) < OV_BINDS_MAX ? portBindCount(sBindDev) : OV_BINDS_MAX;
+    m->bindCapRow = -1;
+    for (k = 0; k < m->bindCount; k++)
+    {
+        lineCopy(m->binds[k].label, sizeof(m->binds[k].label), portBindLabel(sBindDev, k));
+        lineCopy(m->binds[k].value, sizeof(m->binds[k].value), portBindValueText(sBindDev, k));
+        if (portBindCapturingRow(k))
+        {
+            m->bindCapRow = k;
+        }
+    }
+    m->layoutCount = 0;
+    m->layoutInUse = -1;
+    if (sBindDev > 0)
+    {
+        const s32 slot = portInputDeviceSlot(sBindDev);
+        const int n = portInputLayoutCount() < OV_LAYOUTS_MAX ? portInputLayoutCount() : OV_LAYOUTS_MAX;
+        for (k = 0; k < n; k++)
+        {
+            lineCopy(m->layouts[k].name, sizeof(m->layouts[k].name), portInputLayoutName(k));
+            m->layouts[k].user = portInputLayoutIsUser(k);
+            m->layouts[k].fits = portInputLayoutFitsSlot(slot, k);
+        }
+        m->layoutCount = n;
+        m->layoutInUse = portInputLayoutInUse(sBindDev);
+    }
+}
 
 void ovModelQueue(const OvCmd *cmd)
 {
@@ -228,6 +307,8 @@ static void build(int inStage, int inFrontMenus)
         snprintf(m->savedCurrent, sizeof(m->savedCurrent), "%s", portWsetCurrent() != NULL ? portWsetCurrent() : "");
     }
 
+    buildBinds(m);
+
     m->slot = mySlot();
     m->playerChar = portMpOvPlayerChar(m->slot);
     m->localAvailable = portMpEntryLocalAvailable();
@@ -318,6 +399,40 @@ static void run(const OvCmd *c, int inStage)
         case OV_CMD_WSET_DELETE:
             portWsetDelete(c->text);
             portWsetRescan();
+            break;
+        case OV_CMD_BIND_DEV:
+            portBindCaptureCancel();
+            if (c->arg >= 0 && c->arg < portInputDeviceCount()) sBindDev = c->arg;
+            break;
+        case OV_CMD_BIND_MODE:
+            portBindCaptureCancel();
+            portBindModeToggle(sBindDev);
+            break;
+        case OV_CMD_BIND_ARM:
+            if (!portBindCaptureBegin(sBindDev, c->arg))
+            {
+                portConLogf("ge: overlay: row %d has nothing to bind on device %d\n", c->arg, (int) sBindDev);
+            }
+            break;
+        case OV_CMD_BIND_CANCEL:
+            portBindCaptureCancel();
+            break;
+        case OV_CMD_BIND_CLEAR:
+            portBindCaptureCancel();
+            portBindUnbind(sBindDev, c->arg);
+            break;
+        case OV_CMD_BIND_RESET:
+            portBindResetDefaults(sBindDev);
+            break;
+        case OV_CMD_LAYOUT_APPLY:
+            portBindCaptureCancel();
+            portInputLayoutApply(sBindDev, c->arg);
+            break;
+        case OV_CMD_LAYOUT_SAVE:
+            if (sBindDev > 0 && c->text[0] != '\0') portInputLayoutSaveCurrent(sBindDev, c->text);
+            break;
+        case OV_CMD_LAYOUT_DELETE:
+            if (portInputLayoutIsUser(c->arg)) portInputLayoutDelete(c->arg);
             break;
         case OV_CMD_CHAR:
             if (!(inStage && portNetMatchActive()))
@@ -457,6 +572,18 @@ void portOverlayMenuTick(int inStage, int inFrontMenus)
         ovBridgeLock();
         sPhotosReady = 1;
         ovBridgeUnlock();
+    }
+
+    if (portBindCaptureActive())
+    {   /* SETTINGS > BUTTONS waits for a press: the key / button capture reads the devices itself */
+        if (!open)
+        {
+            portBindCaptureCancel();
+        }
+        else if (portBindCaptureTick())
+        {
+            sDirty = 1;   /* bound, cleared or given up: the rows show it */
+        }
     }
 
     if (!open)

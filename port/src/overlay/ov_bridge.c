@@ -121,7 +121,16 @@ static void runCommand(const OvCmd *c)
         case OV_CMD_WSET_LOAD:
         case OV_CMD_WSET_SAVE:
         case OV_CMD_WSET_DELETE:
-            ovModelQueue(c);   /* game state: front.c's menu tick runs it, between frames */
+        case OV_CMD_BIND_DEV:
+        case OV_CMD_BIND_MODE:
+        case OV_CMD_BIND_ARM:
+        case OV_CMD_BIND_CANCEL:
+        case OV_CMD_BIND_CLEAR:
+        case OV_CMD_BIND_RESET:
+        case OV_CMD_LAYOUT_APPLY:
+        case OV_CMD_LAYOUT_SAVE:
+        case OV_CMD_LAYOUT_DELETE:
+            ovModelQueue(c);  /* game state: front.c's menu tick runs it, between frames */
             break;
         case OV_CMD_QUIT:
             portRequestQuit();   /* video.c: the window closes, saves are flushed */
