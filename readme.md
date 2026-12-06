@@ -1,5 +1,3 @@
-![Project Midas](port/include/presskit/PM%20thin%201%20-%20full.png)
-
 # GoldeneyeMP
 
 This is a video game about Jimothy's presumed-dead best friend Jarvis turns out to be alive, and in possession of a space laser he intends to point at a city - so Jimothy goes to the Cuban jungle and drops Jarvis off a satellite dish.
