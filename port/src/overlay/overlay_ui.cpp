@@ -1364,6 +1364,7 @@ void playerTab(const OvSnapshot &s, ImVec2 at, float w, float h)
 /* ---- SETTINGS > BUTTONS: one device's binds ---------------------------------------------- */
 
 constexpr int kButtonsCat = OV_SET_CATS;   /* after the option pages */
+constexpr int kCreditsCat = OV_SET_CATS + 1;
 int gResetAsk = -1;                        /* RESET TO DEFAULTS' popup */
 int gLayoutAt[PORT_MPOV_CHOICES];          /* the layout row's choices -> layout indices */
 char gLayoutName[40];
@@ -1553,12 +1554,55 @@ void buttonsPage(ImVec2 at, float w, float h)
     }
 }
 
+/* ---- SETTINGS > CREDITS: the port's people (the Options folder's CREDITS sheet, as it was) -- */
+
+extern "C" const char *portBuildString(void);    /* the build's stamp */
+extern "C" const char *portPlatformName(void);
+
+void creditsPage(ImVec2 at, float w, float h)
+{
+    static const char *const lines[] = {
+        "James Bond has returned August 17th 2026.",
+        "",
+        "A port based on the GoldenEye 007 decompilation by kholdfuzion.",
+        "With contributions by Luchador, Trevor, AXDOOMER and many others.",
+        "",
+        "Developed by Murk17 and AXDOOMER.",
+        "",
+        "Project Midas logos and additional textures by Redvox57.",
+        "",
+        "Alpha tested by AdzyIn3D, Al, ben_GEDepot, EternallyAries, Graslu00, Paracusia, Raf, Redvox57, Scott, "
+        "TH126, ShootersForever and ZKA.",
+    };
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginChild("credits", ImVec2(w, h), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    heading("GOLDENEYEMP");
+    {
+        char built[96];
+        snprintf(built, sizeof(built), "BUILD %s (%s)", portBuildString(), portPlatformName());
+        label(built);
+    }
+    ImGui::Dummy(ImVec2(0, S(14)));
+    ImGui::PushTextWrapPos(0.0f);   /* the child's own width */
+    ImGui::PushFont(fontType, S(20));
+    for (const char *l : lines)
+    {
+        if (l[0] == '\0')
+            ImGui::Dummy(ImVec2(0, S(10)));
+        else
+            ImGui::TextWrapped("%s", l);
+    }
+    ImGui::PopFont();
+    ImGui::PopTextWrapPos();
+    ImGui::EndChild();
+}
+
 /* ---- SETTINGS ------------------------------------------------------------------------------ */
 
 void settingsTab(ImVec2 at, float w, float h)
 {
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    constexpr int kSetPages = OV_SET_CATS + 1;   /* the option pages, then BUTTONS */
+    constexpr int kSetPages = OV_SET_CATS + 2;   /* the option pages, then BUTTONS and CREDITS */
     if (gModel.bindCount > 0 && gModel.bindCapRow >= 0)
         gSetCat = kButtonsCat;   /* a row waits for a press: stay on it */
 
@@ -1579,7 +1623,7 @@ void settingsTab(ImVec2 at, float w, float h)
     for (int c = 0; c < kSetPages; c++)
     {
         const ImVec2 p = ImGui::GetCursorScreenPos();
-        const char *name = c == kButtonsCat ? "BUTTONS" : ovSetCategory[c];
+        const char *name = c == kButtonsCat ? "BUTTONS" : c == kCreditsCat ? "CREDITS" : ovSetCategory[c];
         ImGui::PushID(c);
         if (ImGui::InvisibleButton("cat", ImVec2(listW, S(46))))
         {
@@ -1659,6 +1703,11 @@ void settingsTab(ImVec2 at, float w, float h)
         buttonsPage(ImVec2(rightX, at.y), rightW, h);
         return;
     }
+    if (gSetCat == kCreditsCat)
+    {
+        creditsPage(ImVec2(rightX, at.y), rightW, h);
+        return;
+    }
     ImGui::SetCursorScreenPos(ImVec2(rightX, at.y));
     static int helpRow = -1;
     int nowHelp = -1;
@@ -1725,7 +1774,7 @@ extern "C" void ovUiOpened(int tab, int page)
         if (e != nullptr && e[0] == 'g' && e[1] == 'm' && tab == PORT_OVERLAY_TAB_GAME) gMatchesUp = true;   /* "gmatches" */
         if (e != nullptr && e[0] == 's' && e[1] == 'b' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = kButtonsCat;   /* "sbuttons" */
         if (e != nullptr && e[0] == 's' && e[1] == 'g' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = 4;             /* "sgameplay" */
-        if (e != nullptr && e[0] == 's' && e[1] >= '0' && e[1] <= '5' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = e[1] - '0';   /* "s1": GRAPHICS */
+        if (e != nullptr && e[0] == 's' && e[1] >= '0' && e[1] <= '7' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = e[1] - '0';   /* "s1": GRAPHICS */
     }
     if (page >= 0 && page < PORT_OVERLAY_PAGE_CHARS)
     {
