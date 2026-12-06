@@ -21,6 +21,8 @@
  *   4. gemp.ini [data] rom=<path>          (relative = next to the exe)
  *   5. <exe dir>/Data/*                 (alphabetical, first valid file)
  *   6. <exe dir>/baserom.u.z64, <exe dir>/../baserom.u.z64  (dev tree)
+ *   7. <exe dir>/*.z64|v64|n64, then <exe dir>/../*.z64|v64|n64 (the release
+ *      zip unpacked next to the cart, under any name)
  *
  * Formats: .z64 (80 37 12 40), .v64 byte-swapped (37 80 40 12) and .n64
  * word-swapped (40 12 37 80), detected from the first four bytes (never the
@@ -145,6 +147,7 @@ static const char *romdataSourceName(enum romsource s)
     case ROMSRC_INI:     return "gemp.ini [data] rom=";
     case ROMSRC_DATADIR: return "./" ROMDATA_DATA_DIR " scan";
     case ROMSRC_LEGACY:  return "legacy repo baserom (dev)";
+    case ROMSRC_NEARBY:  return "cart image next to the game";
     default:             return "none";
     }
 }
@@ -1309,8 +1312,34 @@ s32 romdataInit(int argc, char **argv)
         snprintf(p, sizeof(p), "%s", portRootPath(".." PATHSEP "baserom.u.z64"));
         if (romdataIsFile(p) && romdataTryLoad(p, ROMSRC_LEGACY, 0)) goto done;
     }
+    /* the release zip unpacked next to the player's cart, whatever it is
+     * called: the exe's folder, then the one above it (the zip's own folder
+     * inside the cart's). Only cart extensions, so nothing else is read. */
+    {
+        static char names[ROMDATA_LIST_MAX][256];
+        static const char *const where[] = { ".", ".." };
+        int w;
+        for (w = 0; w < 2; w++) {
+            char dir[1200];
+            int n;
+            snprintf(dir, sizeof(dir), "%s", portRootPath(where[w]));
+            n = romdataListDir(dir, 0, names, ROMDATA_LIST_MAX);
+            for (i = 0; i < n; i++) {
+                const char *dot = strrchr(names[i], '.');
+                char p[1500];
+                if (dot == NULL || (strcasecmp(dot, ".z64") != 0 && strcasecmp(dot, ".v64") != 0
+                                    && strcasecmp(dot, ".n64") != 0)) {
+                    continue;
+                }
+                snprintf(p, sizeof(p), "%s" PATHSEP "%s", dir, names[i]);
+                if (romdataTryLoad(p, ROMSRC_NEARBY, 1)) goto done;
+                romdataNoteRefusal(p);
+            }
+        }
+    }
 
-    portConLogf("ge: romdata: NO ROM - tried argv[1], --rom-file, GE_ROM, gemp.ini [data] rom=, %s, baserom.u.z64\n",
+    portConLogf("ge: romdata: NO ROM - tried argv[1], --rom-file, GE_ROM, gemp.ini [data] rom=, %s, baserom.u.z64,"
+                " cart images next to the game and one folder up\n",
             portRootPath(ROMDATA_DATA_DIR));
 #ifdef GE_ROMDATA_FALLBACK
     portConLogf("ge: romdata: put your GoldenEye 007 (U) cart image (.z64/.v64/.n64) in %s or drop it onto the exe; running on the compiled-in assets\n",

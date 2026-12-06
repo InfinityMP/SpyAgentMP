@@ -26,7 +26,8 @@ enum romsource {
     ROMSRC_ENV,       /* GE_ROM=<path> */
     ROMSRC_INI,       /* gemp.ini [data] rom= */
     ROMSRC_DATADIR,   /* first valid file in ./Data */
-    ROMSRC_LEGACY     /* repo-root baserom.u.z64 (dev convenience) */
+    ROMSRC_LEGACY,    /* repo-root baserom.u.z64 (dev convenience) */
+    ROMSRC_NEARBY     /* a cart image (.z64/.v64/.n64) next to the exe or one folder up */
 };
 
 /* main(): find + load the ROM, parse its tables.
