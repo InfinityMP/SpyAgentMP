@@ -1619,6 +1619,37 @@ void settingsTab(ImVec2 at, float w, float h)
             gQuitAsk = -1;
     }
 
+    {   /* a mode picked in exclusive fullscreen: keep it, or it goes back by itself */
+        static int ask = -1;
+        if (gModel.resAsk && ask < 0)
+        {
+            PopupDesc d;
+            d.title = "KEEP THIS RESOLUTION?";
+            d.text = "If the picture is wrong, wait: it goes back by itself in a few seconds.";
+            d.buttons[0].label = "KEEP";
+            d.buttons[0].primary = true;
+            d.buttons[1].label = "GO BACK";
+            d.buttonCount = 2;
+            d.cancelButton = 1;
+            ask = popup(d);
+        }
+        else if (ask >= 0)
+        {
+            const int a = result(ask);
+            if (a == 0 || a == 1 || a == -2)
+            {
+                send(OV_CMD_RES_KEEP, a == 0 ? 1 : 0);
+                gModel.resAsk = 0;
+                ask = -1;
+            }
+            else if (!gModel.resAsk)
+            {
+                dismiss(ask);   /* it went back by itself */
+                result(ask);
+                ask = -1;
+            }
+        }
+    }
     const float rightX = at.x + listW + S(40);
     const float rightW = at.x + w - rightX;
     const float helpH = S(80);
@@ -1633,6 +1664,12 @@ void settingsTab(ImVec2 at, float w, float h)
     int nowHelp = -1;
     ImGui::BeginChild("settings", ImVec2(rightW, h - helpH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
     section(ovSetCategory[gSetCat]);
+    bool anyRow = false;
+    static int shownCat = -1, shownVersion;
+    /* on a page change, or the first rows of a fresh opening; the mouse does not need it */
+    const bool focusFirst = (shownCat != gSetCat || (shownVersion == 0 && gModel.version != 0)) && padFamily() != PadFamily::Keyboard;
+    shownCat = gSetCat;
+    shownVersion = gModel.version;
     for (int i = 0; i < gModel.setCount; i++)
     {
         const PortMpOvRow &r = gModel.set[i];
@@ -1640,13 +1677,16 @@ void settingsTab(ImVec2 at, float w, float h)
         {
             continue;
         }
+        if (!anyRow && focusFirst)
+            ImGui::SetKeyboardFocusHere();   /* a page opened: the pad starts on its first row */
         const RowResult res = choiceRow(r, true, rightW - S(14));
+        anyRow = true;
         if (res.focused)
             nowHelp = i;
         if (res.pick >= 0)
-            send(OV_CMD_OPTSET, res.pick, r.key);
+            send(OV_CMD_OPTSET, r.values[res.pick], r.key);   /* an option's index; the resolution's list entry */
         else if (res.step != 0 && r.count > 0)
-            send(OV_CMD_OPTSET, stepChoice(r, res.step), r.key);
+            send(OV_CMD_OPTSET, r.values[stepChoice(r, res.step)], r.key);
         else if (res.step != 0)
             send(OV_CMD_OPTSTEP, res.step, r.key);
     }
@@ -1685,6 +1725,7 @@ extern "C" void ovUiOpened(int tab, int page)
         if (e != nullptr && e[0] == 'g' && e[1] == 'm' && tab == PORT_OVERLAY_TAB_GAME) gMatchesUp = true;   /* "gmatches" */
         if (e != nullptr && e[0] == 's' && e[1] == 'b' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = kButtonsCat;   /* "sbuttons" */
         if (e != nullptr && e[0] == 's' && e[1] == 'g' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = 4;             /* "sgameplay" */
+        if (e != nullptr && e[0] == 's' && e[1] >= '0' && e[1] <= '5' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = e[1] - '0';   /* "s1": GRAPHICS */
     }
     if (page >= 0 && page < PORT_OVERLAY_PAGE_CHARS)
     {

@@ -708,6 +708,12 @@ extern "C" void portOverlayRender(void *window)
          * LB / RB ([ ]), one every 10 frames once the overlay is up */
         static const char *nav = SDL_getenv("GE_OVERLAY_NAV");
         static int frame;
+        static ImGuiKey up = ImGuiKey_None;   /* the last press, let go first */
+        if (nav != nullptr && *nav == '\0' && up != ImGuiKey_None && ++frame % 10 == 0)
+        {   /* the script ran out: let go of its last press too */
+            OvEv e = {}; e.kind = EV_PAD_BUTTON; e.a = up; e.b = 0; push(e);
+            up = ImGuiKey_None;
+        }
         if (nav != nullptr && *nav != '\0' && SDL_AtomicGet(&gOpen) && ++frame % 10 == 0)
         {
             ImGuiKey k = ImGuiKey_None;
@@ -724,7 +730,6 @@ extern "C" void portOverlayRender(void *window)
                 default: break;
             }
             nav++;
-            static ImGuiKey up = ImGuiKey_None;   /* the last press, let go first */
             if (up != ImGuiKey_None) { OvEv e = {}; e.kind = EV_PAD_BUTTON; e.a = up; e.b = 0; push(e); }
             if (k != ImGuiKey_None) { OvEv e = {}; e.kind = EV_PAD_BUTTON; e.a = k; e.b = 1; push(e); }
             up = k;

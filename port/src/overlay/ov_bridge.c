@@ -138,6 +138,7 @@ static void runCommand(const OvCmd *c)
         case OV_CMD_PROF_SAVE:
         case OV_CMD_PROF_CLEAR:
         case OV_CMD_PROF_DELETE:
+        case OV_CMD_RES_KEEP:
             ovModelQueue(c);  /* game state: front.c's menu tick runs it, between frames */
             break;
         case OV_CMD_QUIT:

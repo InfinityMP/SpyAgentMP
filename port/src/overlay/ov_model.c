@@ -22,6 +22,9 @@
 #include "port_mpentry.h"
 #include "ov_bridge.h"
 
+/* SDL's header fights ultra64.h here: the one call this file needs */
+extern unsigned int SDL_GetTicks(void);
+
 /* port_options.c / port_option_help.c (they have no header) */
 s32 portOptFind(const char *key);
 const char *portOptLabel(s32 i);
@@ -67,6 +70,12 @@ s32 portBindCaptureTick(void);
 void portBindCaptureCancel(void);
 s32 portBindUnbind(s32 dev, s32 i);
 void portBindResetDefaults(s32 dev);
+/* video.c: the resolution list */
+s32 portVideoResCount(void);
+s32 portVideoResGet(s32 i, s32 *w, s32 *h);
+s32 portVideoResCurrent(void);
+s32 portVideoResLocked(void);
+s32 portVideoResApply(s32 i);
 /* port_mpsettings.c: the saved match settings */
 s32 portMpSetCount(void);
 const char *portMpSetName(s32 i);
@@ -108,7 +117,11 @@ const char *const ovSetCategory[OV_SET_CATS] = { "DISPLAY", "GRAPHICS", "AUDIO",
 static const struct { int cat; const char *key; } sSetRows[] = {
     { 0, "fullscreen" }, { 0, "widescreen" }, { 0, "vsync" }, { 0, "maxfps" }, { 0, "hfov_wide" },
     { 0, "weapon_fov" }, { 0, "low_res" },
-    { 1, "n64_aa" }, { 1, "filtering" }, { 1, "anisotropy" }, { 1, "msaa" }, { 1, "filter_2d" }, { 1, "high_lod" },
+    { 1, "filtering" }, { 1, "anisotropy" }, { 1, "msaa" }, { 1, "mipmaps" }, { 1, "filter_2d" }, { 1, "high_lod" },
+    /* Classic Mode, and what it applies (the CLASSIC sheet's rows) */
+    { 1, "n64_aa" }, { 1, "classic_res" }, { 1, "classic_filter" }, { 1, "classic_aniso" }, { 1, "classic_pacing" },
+    { 1, "classic_msaa" }, { 1, "classic_mipmaps" }, { 1, "classic_filter2d" }, { 1, "classic_pillars" },
+    { 1, "classic_hitches" }, { 1, "classic_n64aa" }, { 1, "classic_composite" },
     { 2, "music_volume" }, { 2, "sfx_volume" }, { 2, "stereo_pan" }, { 2, "mute_unfocused" },
     { 3, "overlay_pad" }, { 3, "mouse" }, { 3, "smart_mouse_lock" }, { 3, "p1_hybrid" }, { 3, "mouse_sens_x" }, { 3, "mouse_sens_y" },
     { 3, "mouse_sens_aim" }, { 3, "deadzone" }, { 3, "deadzone_look" }, { 3, "trigger_threshold" },
@@ -140,6 +153,12 @@ static s32 sWset[8];                 /* the custom set being edited */
 static int sWsetLoaded;
 static s32 sBindDev;                 /* SETTINGS > BUTTONS: the device being edited */
 static s32 sProfSeat;                /* PLAYER > PROFILE: the seat shown offline */
+/* a mode picked in exclusive fullscreen goes back by itself unless kept: the
+ * monitor may not show it, and then nobody can read the row to undo it */
+#define OV_RES_REVERT_MS 12000
+static s32 sResPrev = -1;            /* the mode to go back to; -1 = nothing pending */
+static u32 sResSince;
+
 static int mySlot(void);
 
 /* the seat PLAYER > PROFILE works on: online, this machine's player */
@@ -217,7 +236,7 @@ static void optRow(PortMpOvRow *r, const char *key, int cat, char *help, size_t 
 
     memset(r, 0, sizeof(*r));
     snprintf(r->key, sizeof(r->key), "%s", key);
-    snprintf(r->label, sizeof(r->label), "%s", portOptLabel(o));
+    snprintf(r->label, sizeof(r->label), "%s%s", strncmp(key, "classic_", 8) == 0 ? "Classic: " : "", portOptLabel(o));
     r->label[strcspn(r->label, "\n")] = '\0';
     snprintf(r->value, sizeof(r->value), "%s", portOptValueText(o));
     r->value[strcspn(r->value, "\n")] = '\0';
@@ -288,6 +307,33 @@ static void build(int inStage, int inFrontMenus)
         m->gameEditable = 1;
     }
 
+    {   /* DISPLAY: the window's resolution (the display's own in borderless fullscreen) */
+        PortMpOvRow *r = &m->set[m->setCount];
+        const int n = portVideoResCount(), cur = portVideoResCurrent();
+        int from = cur - PORT_MPOV_CHOICES / 2, k;
+        if (from > n - PORT_MPOV_CHOICES) from = n - PORT_MPOV_CHOICES;
+        if (from < 0) from = 0;
+        memset(r, 0, sizeof(*r));
+        snprintf(r->key, sizeof(r->key), "%s", "resolution");
+        snprintf(r->label, sizeof(r->label), "%s", "Resolution");
+        r->cur = -1;
+        for (k = from; k < n && r->count < PORT_MPOV_CHOICES; k++)
+        {
+            s32 w = 0, h = 0;
+            portVideoResGet(k, &w, &h);
+            r->values[r->count] = k;
+            snprintf(r->choice[r->count], sizeof(r->choice[0]), "%dx%d", (int) w, (int) h);
+            if (k == cur) r->cur = r->count;
+            r->count++;
+        }
+        snprintf(r->value, sizeof(r->value), "%s", r->cur >= 0 ? r->choice[r->cur] : "Custom");
+        r->section = 0;
+        r->locked = portVideoResLocked() || n == 0;
+        snprintf(m->help[m->setCount], OV_HELP_MAX, "%s", portVideoResLocked()
+                 ? "Borderless fullscreen shows the display's own resolution. Pick Windowed or Exclusive to choose one."
+                 : "The window's size, or the display mode in exclusive fullscreen.");
+        m->setCount++;
+    }
     for (i = 0; i < sizeof(sSetRows) / sizeof(sSetRows[0]) && m->setCount < OV_SET_ROWS; i++)
     {
         const s32 o = portOptFind(sSetRows[i].key);
@@ -356,6 +402,7 @@ static void build(int inStage, int inFrontMenus)
     }
 
     buildBinds(m);
+    m->resAsk = sResPrev >= 0;
 
     {   /* PLAYER > PROFILE */
         int k;
@@ -408,6 +455,18 @@ static void run(const OvCmd *c, int inStage)
         case OV_CMD_OPTSET:
         {
             const s32 o = portOptFind(c->text);
+            if (strcmp(c->text, "resolution") == 0)
+            {
+                const s32 before = portVideoResCurrent();
+                const s32 fs = portOptFind("fullscreen");
+                if (portVideoResLocked() || !portVideoResApply(c->arg)) break;
+                if (fs >= 0 && portOptGet(fs) == 2)
+                {   /* exclusive: the first mode this run of picks came from */
+                    if (sResPrev < 0) sResPrev = before;
+                    sResSince = SDL_GetTicks();
+                }
+                break;
+            }
             if (strncmp(c->text, "cheat", 5) == 0 && o < 0)
             {
                 if (inStage || portNetInLobby())
@@ -530,6 +589,10 @@ static void run(const OvCmd *c, int inStage)
             break;
         case OV_CMD_PROF_DELETE:
             portProfileDelete(profSeat(), c->text);
+            break;
+        case OV_CMD_RES_KEEP:
+            if (sResPrev >= 0 && !c->arg) portVideoResApply(sResPrev);
+            sResPrev = -1;
             break;
         case OV_CMD_BIND_DEV:
             portBindCaptureCancel();
@@ -703,6 +766,14 @@ void portOverlayMenuTick(int inStage, int inFrontMenus)
         ovBridgeLock();
         sPhotosReady = 1;
         ovBridgeUnlock();
+    }
+
+    if (sResPrev >= 0 && SDL_GetTicks() - sResSince >= OV_RES_REVERT_MS)
+    {
+        portConLogf("ge: overlay: resolution not kept - back to mode %d\n", (int) sResPrev);
+        portVideoResApply(sResPrev);
+        sResPrev = -1;
+        sDirty = 1;
     }
 
     if (portBindCaptureActive())
