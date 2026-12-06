@@ -1410,6 +1410,22 @@ void osContGetReadData(OSContPad *data)
                     portInputPadGadgetChord(i, &data[i]); /* padN_gadget_switch: B then Z = next gadget */
                 }
             }
+            { /* the overlay (port_overlay.h) is up, or was closed with a button still
+               * held: every pad reads neutral, as for the console */
+                extern int portOverlayBlocksInput(int anyButtonHeld);
+                int held = 0;
+                for (i = 0; i < MAXCONTROLLERS; i++) {
+                    held |= data[i].button != 0;
+                }
+                if (portOverlayBlocksInput(held)) {
+                    for (i = 0; i < MAXCONTROLLERS; i++) {
+                        data[i].button = 0;
+                        data[i].stick_x = 0;
+                        data[i].stick_y = 0;
+                        portInputPadNeutral(i);
+                    }
+                }
+            }
         }
 
         { /* Port suite (joy_port.c): every source has ORed its "down" bits

@@ -21,6 +21,7 @@
 #include "port_mpentry.h"
 #include "port_net.h"
 #include "port_osk.h"
+#include "port_overlay.h"
 
 /* front.c's menu primitives */
 extern Gfx *frontPrintText(Gfx *gdl, s32 *x, s32 *y, s8 *text, s32 chars, s32 font, s32 color, s32 viewx, s32 viewy,
@@ -325,13 +326,22 @@ static PortMpEntryResult activateRow(const Row *row)
     {
         case ROW_LOCAL:
             return PORT_MPENTRY_LOCAL;
-        case ROW_HOST:
+#ifndef __EMSCRIPTEN__
+        case ROW_HOST:   /* desktop: the overlay's dossier has the rooms (port_overlay.h) */
+            portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, PORT_OVERLAY_PAGE_HOST);
+            break;
+        case ROW_JOIN:
+            portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, PORT_OVERLAY_PAGE_FIND);
+            break;
+#else
+        case ROW_HOST:   /* the browser has no overlay: these pages */
             hostLobby();
             break;
         case ROW_JOIN:
             goTo(PAGE_LOBBIES);
             refreshLobbies();
             break;
+#endif
         case ROW_LOBBY:
             if (portNetLobbyGet(row->arg, &info))
             {
@@ -448,6 +458,11 @@ void portMpEntryOpen(void)
 s32 portMpEntryIsOpen(void)
 {
     return s.page != PAGE_CLOSED;
+}
+
+void portMpEntryClose(void)
+{
+    s.page = PAGE_CLOSED;
 }
 
 PortMpEntryResult portMpEntryInterface(void)

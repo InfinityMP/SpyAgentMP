@@ -25,6 +25,7 @@ typedef enum PortMpEntryResult
 /** MULTIPLAYER was chosen: show the entry page. */
 void portMpEntryOpen(void);
 s32  portMpEntryIsOpen(void);
+void portMpEntryClose(void);   /* the overlay took us into a lobby: front.c moves on */
 
 /** Is the MULTIPLAYER row selectable? (HOST / JOIN need no second pad.) */
 s32  portMpEntryAvailable(void);

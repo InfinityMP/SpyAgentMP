@@ -14,6 +14,7 @@
 #include "glad/glad.h" /* GE bring-up: glReadPixels for GE_SHOT screenshots */
 #endif
 #include "icon_rgba.h"  /* the window icon (scripts/port/make_icon.py) */
+#include "port_overlay.h" /* the F1 overlay: its events first, drawn before the swap */
 
 #ifdef _WIN32
 /* Hybrid-GPU laptops: NVIDIA / AMD drivers read these two exports to run the exe
@@ -725,6 +726,9 @@ static void gfx_sdl_handle_events(void) {
     while (SDL_PollEvent(&event)) {
         SDL_AtomicAdd(&stat_events, 1);
         if (event.type == SDL_MOUSEMOTION) { SDL_AtomicAdd(&stat_mouse_events, 1); }
+        if (portOverlayOnEvent(&event)) {
+            continue;   /* F1, or the overlay is up: keyboard / mouse / text are its (port_overlay.h) */
+        }
         switch (event.type) {
             case SDL_TEXTINPUT:
                 if (portTextInputActive()) {
@@ -1089,6 +1093,7 @@ extern "C" void portHitchFrame(unsigned long long interval_us, unsigned long lon
 
 static void gfx_sdl_swap_buffers_begin(void) {
     gfx_sdl_maybe_screenshot();
+    portOverlayRender(wnd);   /* the overlay over the finished frame (port_overlay.h); not in screenshots */
     /* Both waits sit inside gfx_run's timer, so the stats line's gl figure
      * carries them: split out, or a limiter-paced 60fps reads as 16ms of GL. */
     const uint64_t t0 = SDL_GetPerformanceCounter();

@@ -503,8 +503,31 @@ else()
         ${CMAKE_SOURCE_DIR}/port/src/raphnet.c)
 endif()
 
+# The overlay (F1): a Dear ImGui shell over the game, desktop GL builds only
+# (port/include/port_overlay.h); everything else gets its no-op stub.
+if(GE_VIDEO AND NOT EMSCRIPTEN)
+    file(GLOB OVERLAY_SRC CONFIGURE_DEPENDS port/src/overlay/*.c port/src/overlay/*.cpp)
+    list(REMOVE_ITEM OVERLAY_SRC ${CMAKE_SOURCE_DIR}/port/src/overlay/ov_stub.c)
+    list(APPEND OVERLAY_SRC
+        port/imgui/imgui.cpp
+        port/imgui/imgui_draw.cpp
+        port/imgui/imgui_tables.cpp
+        port/imgui/imgui_widgets.cpp
+        port/imgui/backends/imgui_impl_opengl3.cpp)
+    # include/math.h (the decomp's, constants only) shadows the C library's
+    # <math.h>; <cmath> reaches the real one with #include_next, as fast3d does
+    foreach(f ${OVERLAY_SRC})
+        if(f MATCHES "\\.cpp$")
+            set_source_files_properties(${f} PROPERTIES COMPILE_OPTIONS "-include;cmath")
+        endif()
+    endforeach()
+else()
+    set(OVERLAY_SRC port/src/overlay/ov_stub.c)
+endif()
+
 add_executable(ge ${GAME_SRC} ${ENGINE_SRC} ${GU_SRC} ${PORT_SRC}
-               ${ASSET_LOOSE_SRC} ${ASSET_OBJS} ${FAST3D_SRC})
+               ${ASSET_LOOSE_SRC} ${ASSET_OBJS} ${FAST3D_SRC} ${OVERLAY_SRC})
+target_include_directories(ge PRIVATE ${CMAKE_SOURCE_DIR}/port/imgui)
 # The executable is named GEMP, but the CMake target stays `ge` so build
 # scripts keep working, and ge_direct.log/Profiles keep their names.
 set_target_properties(ge PROPERTIES OUTPUT_NAME GEMP)

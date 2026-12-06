@@ -686,7 +686,9 @@ void portPumpEvents(void)
 
     { /* online play: drain the network (port/src/net; a no-op until used) */
         extern void portNetTick(void);
+        extern void portOverlaySimTick(void);
         portNetTick();
+        portOverlaySimTick();   /* the overlay's commands in, the network's state out */
     }
 
     /* Bring-up harness: GE_FRAMES=n runs n frames then prints stats and

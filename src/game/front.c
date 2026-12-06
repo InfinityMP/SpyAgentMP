@@ -70,6 +70,7 @@ void zbufSetBuffer(int, int, int);
 #include "port_osk.h" /* the on-screen keyboard: every text the menus ask for */
 #include "port_netpolicy.h" /* someone left an online game */
 #include "port_net.h"
+#include "port_overlay.h" /* the F1 overlay: HOST / JOIN / rooms */
 #endif
 
 
@@ -19345,6 +19346,18 @@ void menu_init(void)
         portMpLobbyMenuTick();
         portMpLobbyViewMenuTick();
         portNetPolicyMenuTick();
+    }
+    {   /* the overlay (F1, port_overlay.h): HOST / JOIN wait while a solo mission
+         * runs; once it gets us into a lobby from the front menus, the game
+         * goes to the multiplayer setup, as MULTIPLAYER > HOST / JOIN did */
+        portOverlaySetSoloMission(current_menu == MENU_RUN_STAGE && !portNetMatchActive());
+        if (portOverlayTakeMpSetup()
+            && current_menu >= MENU_FILE_SELECT && current_menu <= MENU_BRIEFING)
+        {
+            portMpEntryClose();
+            gamemode = GAMEMODE_MULTI;
+            frontChangeMenu(MENU_MP_OPTIONS, FALSE);
+        }
     }
     {   /* online play: the host started the match (net.c) - every client
          * enters it from here, the host included, the same way */

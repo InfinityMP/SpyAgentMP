@@ -8424,6 +8424,32 @@ void portInputMouseUpdate(void)
     int dx = 0, dy = 0;
     int ax = 0, ay = 0;
 
+    {   /* the overlay is up: the pointer is its (it draws GE's crosshair); let go
+         * of the lock and feed the game nothing */
+        extern int portOverlayIsOpen(void);
+        if (portOverlayIsOpen())
+        {
+            if (s_MouseLocked)
+            {
+                s_MouseLocked = 0;
+                portMouseApplyCapture(0);
+            }
+            if (SDL_GetRelativeMouseMode())
+            {
+                SDL_SetRelativeMouseMode(SDL_FALSE);
+            }
+            if (SDL_ShowCursor(SDL_QUERY) != SDL_DISABLE)
+            {
+                SDL_ShowCursor(SDL_DISABLE);
+            }
+            s_MouseButtons = 0;
+            s_MouseDX = s_MouseDY = 0;
+            s_MouseAccDX = s_MouseAccDY = 0;
+            s_MouseMoved = 0;
+            s_MouseMovedAcc = s_MouseMovedTick = 0;
+            return;
+        }
+    }
     s_MouseButtons = SDL_GetMouseState(&ax, &ay);
     if (ax != s_PollX || ay != s_PollY || !s_PollValid)
     {
