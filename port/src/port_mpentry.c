@@ -88,7 +88,12 @@ static struct
     s32 listVersion;             /* portNetLobbyListVersion when the search started */
     s32 statusVersion;           /* portNetStatusVersion when the search started */
     s32 searching;
+    s32 lobbyPage;               /* LOBBIES: which page of the list is shown */
+    s32 foundText;               /* the status line is the search result (gets the page) */
 } s;
+
+#define PAGE_PREV_BUTTONS (L_TRIG | L_CBUTTONS)
+#define PAGE_NEXT_BUTTONS (R_TRIG | R_CBUTTONS)
 
 /* ---- small helpers ---------------------------------------------------------------------- */
 
@@ -105,6 +110,7 @@ static void playBack(void)
 static void setStatus(const char *text)
 {
     snprintf(s.status, sizeof(s.status), "%s", (text != NULL) ? text : "");
+    s.foundText = 0;
 }
 
 static void addRow(RowAction action, s32 arg, s32 enabled, const char *label)
@@ -158,14 +164,49 @@ static void buildModePage(void)
     addRow(ROW_JOIN, 0, 1, "JOIN");
 }
 
+/* LOBBIES: rows the list may use (the rest are ENTER ADDRESS and REFRESH) */
+static s32 lobbySlots(void)
+{
+    return ROW_COUNT_MAX - 1 - (typingAllowed() ? 1 : 0);
+}
+
+static s32 lobbyPages(void)
+{
+    const s32 n = portNetLobbyCount();
+    return (n <= 0) ? 1 : (n + lobbySlots() - 1) / lobbySlots();
+}
+
+/* the search result, with the page when the list has more than one */
+static void setFoundStatus(void)
+{
+    char found[64];
+    const s32 n = portNetLobbyCount();
+
+    if (lobbyPages() > 1)
+    {
+        snprintf(found, sizeof(found), "%d LOBBIES - PAGE %d/%d - L/R", (int) n, (int) s.lobbyPage + 1,
+                 (int) lobbyPages());
+    }
+    else
+    {
+        snprintf(found, sizeof(found), (n == 1) ? "1 LOBBY FOUND" : "%d LOBBIES FOUND", (int) n);
+    }
+    setStatus(found);
+    s.foundText = 1;
+}
+
 static void buildLobbyPage(void)
 {
-    const s32 slots = ROW_COUNT_MAX - 1 - (typingAllowed() ? 1 : 0);
+    const s32 slots = lobbySlots();
     s32 i;
 
+    if (s.lobbyPage >= lobbyPages())
+    {
+        s.lobbyPage = lobbyPages() - 1;
+    }
     s.rowCount = 0;
     s.firstRow = 0;
-    for (i = 0; i < portNetLobbyCount() && i < slots; i++)
+    for (i = s.lobbyPage * slots; i < portNetLobbyCount() && i < (s.lobbyPage + 1) * slots; i++)
     {
         PortNetLobbyInfo info;
         char label[LABEL_MAX];
@@ -253,11 +294,9 @@ static void watchSearch(void)
     }
     if (portNetLobbyListVersion() != s.listVersion)
     {
-        char found[32];
         s.searching = 0;
-        snprintf(found, sizeof(found), (portNetLobbyCount() == 1) ? "1 LOBBY FOUND" : "%d LOBBIES FOUND",
-                 (int) portNetLobbyCount());
-        setStatus(found);
+        s.lobbyPage = 0;
+        setFoundStatus();
     }
     else if (portNetStatusVersion() != s.statusVersion)
     {   /* the transport reported a problem instead (no server, no socket) */
@@ -436,6 +475,20 @@ PortMpEntryResult portMpEntryInterface(void)
                 return PORT_MPENTRY_STAY;
             }
             watchSearch();
+            if (lobbyPages() > 1)
+            {   /* L / R (or C-left / C-right) turn the pages of a long list */
+                const s32 step = joyGetButtonsPressedThisFrame(0, PAGE_NEXT_BUTTONS) ? 1
+                               : joyGetButtonsPressedThisFrame(0, PAGE_PREV_BUTTONS) ? -1 : 0;
+                if (step != 0)
+                {
+                    s.lobbyPage = (s.lobbyPage + step + lobbyPages()) % lobbyPages();
+                    playSelect();
+                    if (s.foundText || s.status[0] == '\0')
+                    {
+                        setFoundStatus();
+                    }
+                }
+            }
             buildLobbyPage();
             return pointAndSelect();
 
