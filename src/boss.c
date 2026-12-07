@@ -167,6 +167,8 @@ void portBossSimScratch(u8 **p, u32 *n)
     *n = sSimScratchSize;
 }
 
+extern void portRollbackSimTick(s32 on);   /* rollback.c */
+
 void portBossSimTick(void)
 {
     extern u8 *g_GfxMemPos;     /* dyn.c */
@@ -197,6 +199,7 @@ void portBossSimTick(void)
     }
     gdl = dynGetMasterDisplayList();
 
+    portRollbackSimTick(1);
     joyConsumeSamplesWrapper();
     lvlTick();
     shuffle_player_ids();
@@ -211,6 +214,7 @@ void portBossSimTick(void)
         }
     }
     gdl = lvlRender(gdl);
+    portRollbackSimTick(0);
     (void) gdl;
     g_GfxMemPos = saved[0];
     g_GfxBuffers[a] = saved[1];
@@ -819,6 +823,7 @@ void bossMainloop(void)
                                  * ticks, before this one consumes its input */
                                 extern void portRollbackFrameStart(void);
                                 portRollbackFrameStart();
+                                portRollbackSimTick(1);
                             }
 #endif
                             joyConsumeSamplesWrapper();
@@ -879,6 +884,9 @@ void bossMainloop(void)
 
                             // Primary game rendering function.
                             gdl = lvlRender(gdl);
+#ifndef TARGET_N64
+                            portRollbackSimTick(0);
+#endif
 
                             // Lets Visualise the Coverage Value used for Silhouette Anti-Aliasing (edges)
                             // (done on the VI), also produces a cool looking linemode - providing AA is working.
@@ -1053,8 +1061,26 @@ void bossRunTitleStage(void) {
  *     0x63
  */
 void bossSetLoadedStage(LEVELID stage){
+#ifndef TARGET_N64
+    {   /* online: a tick that may yet be put right cannot end the stage -
+         * rollback.c holds the request until that tick is confirmed */
+        extern s32 portRollbackHoldStage(s32 stage);
+        if (portRollbackHoldStage(stage))
+        {
+            return;
+        }
+    }
+#endif
     g_MainStageNum = stage;
 }
+
+#ifndef TARGET_N64
+/* rollback.c: a held stage request whose tick is now confirmed */
+void portBossApplyStage(s32 stage)
+{
+    g_MainStageNum = stage;
+}
+#endif
 
 /**
  * 755C    7000695C

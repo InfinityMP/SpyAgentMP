@@ -11,6 +11,7 @@ void debTryAdd(int, int);
 #include <macro.h>
 
 #ifndef TARGET_N64
+#include <stdlib.h> /* malloc: the online ring */
 #include <stdio.h> /* GE_ROOM_AUDIT dyn-pool watch (see bg.c) */
 #endif
 
@@ -54,6 +55,101 @@ void dynInit(void) {
     debTryAdd(&D_800482E0, "dyn_c_debug");
 }
 
+#ifndef TARGET_N64
+/* Online (rollback, port/src/rollback): a rollback puts back state from up to
+ * a dozen ticks ago, and with it the pointers the game kept into earlier
+ * frames' buffers (models' matrices, render_pos). With only two halves those
+ * frames' memory is already a newer display list - maybe the one being drawn
+ * - and a re-run writing through such a pointer tore it ("Unknown GBI
+ * opcode"). So in an online match the frames turn through a ring deeper than
+ * any rollback: an old frame's memory is still that frame's when a re-run
+ * reaches back to it. The pair dynInitMemory took stays as it is. */
+#define DYN_RING 16
+static u8 *sOwnGfx[3];
+static u8 *sOwnVtx[3];
+static u8 *sRing;
+static u32 sRingCap;
+static u32 sRingGfx, sRingVtx;
+static s32 sRingAt = -1;   /* -1 = off: the pair */
+
+extern s32 portNetMatchActive(void);
+
+void portDynHoles(void (*hole)(void *p, u32 n))
+{
+    if (sOwnGfx[0] != NULL)
+    {
+        hole(sOwnGfx[0], (u32) (sOwnGfx[2] - sOwnGfx[0]));
+        hole(sOwnVtx[0], (u32) (sOwnVtx[2] - sOwnVtx[0]));
+    }
+}
+
+/* rbtest.c: is p in any frame's buffers? */
+s32 portDynFrameMemory(const void *p)
+{
+    const u8 *q = (const u8 *) p;
+    return (sRing != NULL && q >= sRing && q < sRing + sRingCap)
+        || (sOwnGfx[0] != NULL && q >= sOwnGfx[0] && q < sOwnGfx[2])
+        || (sOwnVtx[0] != NULL && q >= sOwnVtx[0] && q < sOwnVtx[2]);
+}
+
+static void portDynRingReset(void)
+{
+    s32 i;
+    for (i = 0; i < 3; i++)
+    {
+        sOwnGfx[i] = g_GfxBuffers[i];
+        sOwnVtx[i] = g_VtxBuffers[i];
+    }
+    sRingAt = -1;
+}
+
+/* dynSwapBuffers, after the index turns: the half to build in now */
+static void portDynRingFollow(void)
+{
+    const s32 a = g_GfxActiveBufferIndex;
+    s32 i;
+
+    if (portNetMatchActive() && sOwnGfx[0] != NULL)
+    {
+        if (sRingAt < 0)
+        {
+            const u32 g = (u32) (sOwnGfx[1] - sOwnGfx[0]);
+            const u32 v = (u32) (sOwnVtx[1] - sOwnVtx[0]);
+            if ((g + v) * DYN_RING > sRingCap)
+            {   /* the old ring is not freed: a frame from it may still be in flight */
+                u8 *r = (u8 *) malloc((g + v) * DYN_RING);
+                if (r == NULL)
+                {
+                    return;   /* the pair, as before */
+                }
+                sRing = r;
+                sRingCap = (g + v) * DYN_RING;
+            }
+            sRingGfx = g;
+            sRingVtx = v;
+            sRingAt = 0;
+        }
+        else
+        {
+            sRingAt = (sRingAt + 1) % DYN_RING;
+        }
+        g_GfxBuffers[a] = sRing + (u32) sRingAt * (sRingGfx + sRingVtx);
+        g_GfxBuffers[a + 1] = g_GfxBuffers[a] + sRingGfx;
+        g_VtxBuffers[a] = g_GfxBuffers[a + 1];
+        g_VtxBuffers[a + 1] = g_VtxBuffers[a] + sRingVtx;
+    }
+    else if (sRingAt >= 0)
+    {   /* the match is over: back to the pair */
+        sRingAt = -1;
+        for (i = 0; i < 3; i++)
+        {
+            g_GfxBuffers[i] = sOwnGfx[i];
+            g_VtxBuffers[i] = sOwnVtx[i];
+        }
+    }
+}
+#endif
+
 void dynInitMemory(void) {
     if (tokenFind(1, "-mgfx")) {
         g_GfxSizesByPlayerCount[getPlayerCount() - 1] = strtol(tokenFind(1, "-mgfx"), NULL, 0) * 1024;
@@ -79,6 +175,9 @@ void dynInitMemory(void) {
     g_GfxActiveBufferIndex = 0;
     g_GfxRequestedDisplayList = FALSE;
     g_GfxMemPos = g_VtxBuffers[0];
+#ifndef TARGET_N64
+    portDynRingReset();
+#endif
 
 #ifndef TARGET_N64
     { /* GE_ROOM_AUDIT: record the pool sizes this stage actually got; if the
@@ -147,12 +246,18 @@ void *dynAllocate(s32 size) {
  * pointer - the front end and glass rebuild those vertices every frame. */
 s32 portIsDynVertexPointer(const void *p)
 {
-    return (const u8 *)p >= (const u8 *)g_VtxBuffers[0] && (const u8 *)p < (const u8 *)g_VtxBuffers[2];
+    if (sRing != NULL && (const u8 *)p >= sRing && (const u8 *)p < sRing + sRingCap) {
+        return 1;   /* the online ring (gfx and vtx alike: no cache keys on either) */
+    }
+    return (const u8 *)p >= (const u8 *)sOwnVtx[0] && (const u8 *)p < (const u8 *)sOwnVtx[2];
 }
 #endif
 void dynSwapBuffers(void) {
     g_GfxActiveBufferIndex = (g_GfxActiveBufferIndex ^ 1);
     g_GfxRequestedDisplayList = FALSE;
+#ifndef TARGET_N64
+    portDynRingFollow();
+#endif
     g_GfxMemPos = g_VtxBuffers[g_GfxActiveBufferIndex];
 }
 

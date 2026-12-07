@@ -13,6 +13,7 @@
 #include "bondtypes.h"
 #include "game/bondview.h"   /* struct player: prop->pos for the fingerprint */
 #include "joy.h"             /* struct contsample, joySetPlaybackFunc */
+#include "game/player.h"     /* g_playerPlayerData: the status line's tally */
 
 /* ---- game and port symbols this adapter uses ----------------------------------- */
 extern u64 g_randomSeed, g_tlbRandomSeed, g_chrObjRandomSeed;
@@ -190,6 +191,25 @@ s32 netGameFingerprintParts(s32 players, u32 *parts)
         parts[n++] = arms;
     }
     return n;
+}
+
+/* the 10 s status line (net_match.c): each player's health and tally, to
+ * see in a test log that the match had fights in it */
+void netGameDescribe(s32 players, char *out, s32 cap)
+{
+    s32 i, len = 0;
+
+    out[0] = '\0';
+    for (i = 0; i < players && i < 4 && len < cap - 1; i++)
+    {
+        const struct player *pl = g_playerPointers[i];
+        len += snprintf(out + len, cap - len, "%sP%d hp %.2f kills %d shots %d at %.0f,%.0f,%.0f", (i > 0) ? ", " : "",
+                        (int) i + 1, (pl != NULL) ? (double) pl->bondhealth : 0.0, g_playerPlayerData[i].kill_count,
+                        g_playerPlayerData[i].shot_count[0] + g_playerPlayerData[i].shot_count[1],
+                        (pl != NULL && pl->prop != NULL) ? (double) pl->prop->pos.f[0] : 0.0,
+                        (pl != NULL && pl->prop != NULL) ? (double) pl->prop->pos.f[1] : 0.0,
+                        (pl != NULL && pl->prop != NULL) ? (double) pl->prop->pos.f[2] : 0.0);
+    }
 }
 
 const char *netGamePartName(s32 part)

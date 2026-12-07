@@ -60,4 +60,7 @@ u32  netGameFingerprint(s32 players);
 s32  netGameFingerprintParts(s32 players, u32 *parts);
 const char *netGamePartName(s32 part);
 
+/** "P1 hp 0.75 kills 2 shots 40, P2 ..." for the match status line. */
+void netGameDescribe(s32 players, char *out, s32 cap);
+
 #endif /* NET_GAME_H */

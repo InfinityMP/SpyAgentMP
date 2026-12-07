@@ -53,11 +53,43 @@ MISSION_STATE_ID get_mission_state(void)
 
 
 
+#ifndef TARGET_N64
+extern s32 portRollbackResimulating(void);   /* port/src/rollback/rollback.c */
+extern void portRbMissionHeard(s32 state);
+extern s32 portRbMissionHeardGet(void);
+
+/* rollback.c, after a rollback's re-run (which changed no music): if the
+ * corrected run ends in another mission state than the one heard, play the
+ * change from the heard one, once */
+void portMissionMusicSettle(void)
+{
+    const s32 heard = portRbMissionHeardGet();
+    const MISSION_STATE_ID now = mission_state;
+
+    if (heard >= 0 && heard != (s32) now)
+    {   /* this runs between ticks, on one machine: the random track pick in
+         * there must not move the match's random sequence */
+        extern u64 g_randomSeed;
+        const u64 seed = g_randomSeed;
+
+        mission_state = (MISSION_STATE_ID) heard;
+        set_missionstate(now);   /* back to the same state, with its music */
+        g_randomSeed = seed;
+    }
+}
+#endif
+
 void set_missionstate(MISSION_STATE_ID arg0)
 {
     s32 old_mission_state = mission_state;
 
     mission_state = arg0;
+#ifndef TARGET_N64
+    if (!portRollbackResimulating())
+    {
+        portRbMissionHeard((s32) arg0);
+    }
+#endif
 
     switch (old_mission_state)
     {

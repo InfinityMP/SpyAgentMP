@@ -8329,7 +8329,7 @@ static s32 portMpSetApplyText(char *text)
  * text. Every client - the host included - applies the same bytes through
  * portNetMatchStartNow, so all of them enter the same stage the same way;
  * net.c then seeds the RNGs and starts the lockstep at the stage load. */
-#define PORT_NETMATCH_VERSION 2
+#define PORT_NETMATCH_VERSION 3   /* 3: rollback (1.1.0) - its own math, input delay and frame tail */
 #define PORT_NETMATCH_REGS    29   /* 24: the room's screen shape, 25-28: each player's FOV (video.c portNetLockSet) */
 
 s32 portNetMatchCapture(u8 *out, s32 cap)

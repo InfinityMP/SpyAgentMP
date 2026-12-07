@@ -33,8 +33,10 @@ static s32 inFrameMemory(u32 v)
     u32 sn;
 
     portBossSimScratch(&sp, &sn);
-    return (q >= g_GfxBuffers[0] && q < g_GfxBuffers[2]) || (q >= g_VtxBuffers[0] && q < g_VtxBuffers[2])
-        || (sp != NULL && q >= sp && q < sp + sn);
+    extern s32 portDynFrameMemory(const void *p);   /* dyn.c: the pair or the online ring */
+    (void) g_GfxBuffers;
+    (void) g_VtxBuffers;
+    return portDynFrameMemory(q) || (sp != NULL && q >= sp && q < sp + sn);
 }
 
 /* a word the game keeps that means the same in both: two pointers into a

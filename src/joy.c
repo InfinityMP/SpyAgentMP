@@ -960,6 +960,16 @@ void joyRumblePakStart(s32 controller, f32 duration)
 {
     s32 duration60 = (duration * 60.0f);
 
+#ifndef TARGET_N64
+    {   /* rollback: a tick run again was felt the first time */
+        extern s32 portRollbackResimulating(void);
+        if (portRollbackResimulating())
+        {
+            return;
+        }
+    }
+#endif
+
     if ((g_ContPlaybackFunc == NULL) && (g_ContRumblePakInitState[controller] > RUMBLEPAKINITSTATE_NOT_READY))
     {
         if (g_ContRumblePakTimer60[controller] < duration60)

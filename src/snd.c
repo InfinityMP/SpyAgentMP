@@ -1167,12 +1167,16 @@ ALSoundState *sndPlaySfx(struct ALBankAlt_s *soundBank, s16 soundIndex, ALSoundS
 #endif
 {
 #ifndef TARGET_N64
-    {   /* rollback: a tick run again was heard the first time - start nothing
-         * (NULL is what the console returns with no voice free) */
-        extern s32 portRollbackResimulating(void);
-        if (portRollbackResimulating())
+    const s16 portAskedIndex = soundIndex;   /* the loop below walks the chain in soundIndex */
+
+    {   /* rollback: a tick run again was heard the first time. A sound it
+         * started then is handed back, still playing, not started twice; one
+         * the corrected run makes anew plays below (rollback.c) */
+        extern s32 portRbSoundAgain(void *bank, s32 index, void *owner, void **again);
+        void *again;
+        if (portRbSoundAgain(soundBank, soundIndex, pendingState, &again))
         {
-            return NULL;
+            return (ALSoundState *) again;
         }
     }
 #endif
@@ -1283,8 +1287,42 @@ ALSoundState *sndPlaySfx(struct ALBankAlt_s *soundBank, s16 soundIndex, ALSoundS
         pendingState->link.next = (void*)nextState;
     }
 
+#ifndef TARGET_N64
+    if (nextState != NULL)
+    {   /* rollback.c: which tick started it, to tell a re-run apart */
+        extern void portRbSoundStarted(void *bank, s32 index, void *owner, void *state, void *sound);
+        portRbSoundStarted(soundBank, portAskedIndex, pendingState, nextState, nextState->sound);
+    }
+#endif
     return nextState;
 }
+
+#ifndef TARGET_N64
+/* rollback.c: is this still the sound it started (not finished, not reused)? */
+s32 portSndStillPlays(void *statev, void *sound)
+{
+    ALSoundState *state = (ALSoundState *) statev;
+    return state != NULL && state->sound == (ALSound *) sound && state->playingState != AL_STOPPED;
+}
+
+/* rollback.c: give the sound back to the handle the game keeps for it */
+void portSndReown(void *statev, void *ownerv)
+{
+    ALSoundState *state = (ALSoundState *) statev;
+    ALSoundState *owner = (ALSoundState *) ownerv;
+    state->state = owner;
+    if (owner != NULL)
+    {
+        owner->link.next = (void *) state;
+    }
+}
+
+/* rollback.c: a sound the corrected run never made */
+void portSndStop(void *statev)
+{
+    sndDeactivate((ALSoundState *) statev);
+}
+#endif
 
 /**
  * 9C20    70009020

@@ -62,6 +62,7 @@ static struct
     s32 guessed[NET_MAX_PLAYERS][LS_RING];      /* tick + 1 when that was a prediction */
     s32 conf[NET_MAX_PLAYERS];                  /* every real frame up to here is in */
     s32 maxPredict;                             /* 0 = plain lockstep */
+    s32 chaos;                                  /* GE_RBCHAOS: guess wrong on purpose */
     s32 rollbackFrom;                           /* earliest tick run on a wrong guess, -1 = none */
     s32 finalSent;                              /* newest tick handed to onFinal */
     s32 epoch;                                  /* bumped by every netLockstepBegin */
@@ -303,6 +304,8 @@ void netLockstepBegin(const NetLockstepConfig *cfg)
     {
         const char *e = getenv("GE_ROLLBACK");
         s.maxPredict = (e != NULL && e[0] == '0') ? 0 : LS_MAX_PREDICT;
+        e = getenv("GE_RBCHAOS");
+        s.chaos = (e != NULL) ? (s32) strtol(e, NULL, 0) : 0;
     }
     for (p = 0; p < NET_MAX_PLAYERS; p++)
     {
@@ -335,6 +338,7 @@ s32 netLockstepActive(void)
 NetLockstepStats netLockstepStats(void)
 {
     s.stats.tick = s.tick;
+    s.stats.players = s.cfg.players;
     return s.stats;
 }
 
@@ -573,6 +577,17 @@ s32 netLockstepPlayback(void *samples, s32 lastSample)
             else
             {
                 netFrameNeutral(&guess);
+            }
+            if (s.chaos)
+            {   /* GE_RBCHAOS: a guess that is wrong on purpose, so nearly every
+                 * tick is put right - a stress test of rollback */
+                const u32 h = (u32) T * 2654435761u ^ (u32) (p + 1) * 40503u;
+                if (s.chaos != 2)   /* GE_RBCHAOS=2: the stick only */
+                {
+                    guess.buttons = (u16) ((h >> 7) & ((s.chaos > 2) ? (u32) s.chaos : 0xffffu));   /* >2: a button mask */
+                }
+                guess.stickX = (s8) (h >> 3);
+                guess.stickY = (s8) (h >> 11);
             }
             s.applied[p][s.current] = guess;
             s.guessed[p][s.current] = T + 1;

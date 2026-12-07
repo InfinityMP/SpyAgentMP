@@ -179,8 +179,24 @@ static s32 sDetonateUseReload = 1;
  * prev_weapon / prev_inventory bind (Standard) can still go back.
  * bondviewProcessInput reports shoot each tick (portJoyPortShootChord). */
 static s32 sShootNextPrev = 1;
-static s32 sShootPrev[4];   /* shoot was down last tick */
-static s32 sShootTap[4];    /* shoot went down this tick */
+/* What the simulation carries from one tick to the next here. This file is
+ * linked outside the rollback snapshot (it also holds this machine's own
+ * polling, which must not rewind), so the snapshot takes this block by name
+ * (portJoyPortSimState): a tick run again starts from what it saw the first time. */
+static struct
+{
+    s32 shootPrev[4];   /* shoot was down last tick */
+    s32 shootTap[4];    /* shoot went down this tick */
+    s32 useNoReload[4]; /* this tick's btap came from the Port use key */
+} sSim;
+#define sShootPrev sSim.shootPrev
+#define sShootTap sSim.shootTap
+
+void *portJoyPortSimState(u32 *size)
+{
+    *size = sizeof(sSim);
+    return &sSim;
+}
 /* [input] no_aim_crouch (default OFF = vanilla): 1 = aim + down no longer
  * crouches (bondview2.c); the crouch binds still do. */
 static s32 sNoAimCrouch = 0;
@@ -869,7 +885,7 @@ s32 portJoyPortWeaponStep(void)
     return next ? 1 : (prev ? -1 : 0);
 }
 
-static s32 sUseNoReload[PORT_PADS]; /* this tick's btap came from the Port use key */
+#define sUseNoReload sSim.useNoReload   /* (in sSim, above) */
 
 /**
  * bondviewProcessInput, right before "if (moveData.btap)": 1 = the Port use

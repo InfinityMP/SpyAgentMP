@@ -26,6 +26,8 @@ extern u8 *g_VtxBuffers[3];
 extern u8 *g_GfxMemPos;
 extern u8 g_GfxActiveBufferIndex;
 extern s32 g_GfxRequestedDisplayList;
+extern void portDynHoles(void (*hole)(void *p, u32 n));
+extern void portPlayerRenderHoles(void (*hole)(void *p, u32 n));   /* bondview2.c: the watch and HUD gauges */   /* dyn.c: its own pair of halves */
 
 /* real time, not the simulation: frame pacing's clock reads (frametiming.c)
  * and the HUD slide's last rendered frame (options.c) */
@@ -35,6 +37,8 @@ extern unsigned int g_portHudSlideLastFrame;
 /* joy.c, linked outside: the playback ring an online match reads its input
  * from (the netcode fills it) */
 extern void *portJoySimRing(u32 *size);
+/* joy_port.c, linked outside: the shoot chord's tick-to-tick state */
+extern void *portJoyPortSimState(u32 *size);
 
 /* holes the game's own files list (objecthandler_2.c, rsp.c, gun.c, image_bank.c, frametiming.c) */
 extern void portModelTexPoolHoles(void (*hole)(void *p, u32 n));
@@ -44,7 +48,7 @@ extern void portImageBankHoles(void (*hole)(void *p, u32 n));
 extern void portFrameTimingHoles(void (*hole)(void *p, u32 n));
 
 #define GS_MAX_SEGS  32
-#define GS_MAX_HOLES 24
+#define GS_MAX_HOLES 48
 
 typedef struct GsSeg
 {
@@ -88,14 +92,11 @@ static void findHoles(void)
     portGunSoundHoles(addHole);
     portImageBankHoles(addHole);
     portFrameTimingHoles(addHole);
-    if (g_GfxBuffers[0] != NULL && g_GfxBuffers[2] > g_GfxBuffers[0])
-    {
-        addHole(g_GfxBuffers[0], (u32) (g_GfxBuffers[2] - g_GfxBuffers[0]));
-    }
-    if (g_VtxBuffers[0] != NULL && g_VtxBuffers[2] > g_VtxBuffers[0])
-    {
-        addHole(g_VtxBuffers[0], (u32) (g_VtxBuffers[2] - g_VtxBuffers[0]));
-    }
+    /* where the frames are built (online they turn through a ring, dyn.c) */
+    addHole(g_GfxBuffers, sizeof(g_GfxBuffers));
+    addHole(g_VtxBuffers, sizeof(g_VtxBuffers));
+    portDynHoles(addHole);
+    portPlayerRenderHoles(addHole);
 }
 
 /* [p, p + n) minus the holes, appended to the list */
@@ -141,6 +142,8 @@ static void buildSegments(GsHeader *h)
     {
         u32 n;
         u8 *ring = (u8 *) portJoySimRing(&n);
+        addRange(h, ring, n);
+        ring = (u8 *) portJoyPortSimState(&n);
         addRange(h, ring, n);
     }
     for (pool = MEMPOOL_MF; pool < MEMPOOL_COUNT; pool++)

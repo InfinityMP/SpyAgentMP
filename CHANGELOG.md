@@ -1,5 +1,24 @@
 # Changelog
 
+## GoldeneyeMP v1.1.0
+
+Online play no longer waits on the network. Your own movement, aim and shots now respond as they do offline, even against players far away.
+
+### New
+- Rollback netcode. Before, every machine waited each tick for everyone's input, so a distant player made the whole game hitch and lag (about a second felt against a player across the Atlantic). Now your game guesses what the other players are doing and keeps going. When their real input arrives and the guess was wrong, it quietly goes back and replays those ticks with the right input, all inside one frame. You may see another player snap a little after a sudden turn, never your own view.
+- A small input delay of 2 ticks (33 ms) in online matches. It covers most of the trip to a nearby player, so on good connections almost nothing needs correcting.
+- The machines in a match keep their clocks in step. One that runs ahead of the others eases back by a tick now and then, so no one ends up correcting much more than the rest.
+- The match status in the log (every 10 seconds) now also shows guesses, corrections and clock drift, plus each player's health, kills and position.
+
+### Fixed
+- Corrections never replay what you already saw or heard: sounds are not played twice (a sound the corrected game no longer makes is stopped), and music, rumble and the overlay aren't triggered again. A stage change (the end of a match, quitting) waits until every player's input for that moment is in.
+- The game now uses its own sine, cosine, tangent, arctangent and power functions, so PCs with different processors (for example Intel and AMD) compute exactly the same game and stay in sync.
+
+### For testers
+- `GE_NETLAG=<ms>` holds this machine's match messages back by that long, to try a long-distance match on a LAN. `GE_ROLLBACK=0` plays the old lockstep way. `GE_RBLOG=1` logs every correction.
+
+v1.1.0 can't play online with v1.0.x: update to play.
+
 ## GoldeneyeMP v1.0.1
 
 ### Fixed

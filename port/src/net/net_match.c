@@ -115,6 +115,11 @@ static void onTick(s32 tick)
         netLog("match tick %d | stalls %d | desyncs %d | dropped %d | guessed %d, rollbacks %d (%d ticks again, deepest %d) | ahead %.1f, skipped %d",
                (int) tick, (int) st.stalls, (int) netDesyncCount(), (int) st.dropped, (int) st.predicted,
                (int) st.rollbacks, (int) st.rolledTicks, (int) st.deepest, (double) st.ahead, (int) st.skipped);
+        {
+            char who[256];
+            netGameDescribe(st.players, who, sizeof(who));
+            netLog("  %s", who);
+        }
     }
 }
 

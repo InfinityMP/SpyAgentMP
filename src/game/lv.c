@@ -1993,8 +1993,13 @@ void lvlTick(void)
             extern void portOverlaySetSoloMission(int inSoloMission);
             extern void portOverlayMenuTick(int inStage, int inFrontMenus);
 
-            portOverlaySetSoloMission(!portNetMatchActive());
-            portOverlayMenuTick(1, 0);
+            extern s32 portRollbackResimulating(void);
+
+            if (!portRollbackResimulating())
+            {   /* the overlay's own clicks: once, not again in a rollback's re-run */
+                portOverlaySetSoloMission(!portNetMatchActive());
+                portOverlayMenuTick(1, 0);
+            }
         }
         { /* GE_INVIS=1: hold the Bond-invisible cheat flag every tick, so
            * observation runs see cameras in their idle sweep, not tracking the player. */

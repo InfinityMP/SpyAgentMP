@@ -19,7 +19,8 @@
 void rbResimulate(s32 ticks);
 
 /** Non-zero while rbResimulate runs: a tick that was already seen and heard
- *  once, so it sends nothing new and plays nothing new. */
+ *  once - it sends nothing, and its sounds are matched against the ones the
+ *  first run started (rollback.c). */
 s32 portRollbackResimulating(void);
 
 /** Is p a sound handle (NULL or into snd.c's sound states)? The game keeps

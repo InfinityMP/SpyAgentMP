@@ -34,6 +34,190 @@ static struct
 } sSaved[RB_SLOTS];
 static s32 sSavedInit;
 
+/* ---- sounds ----------------------------------------------------------------
+ * Every sound a simulation tick starts is noted with that tick. When a rollback
+ * runs ticks again, the notes from then on are unmatched; a re-run asking for
+ * a noted sound (same tick, bank and index) gets the one already playing
+ * back (portSndReown), not a second copy; one with no note is new to the
+ * corrected run and plays; once the re-run is through, a note nobody asked
+ * for again is a sound that run never made: it stops. */
+#define RB_SOUNDS 256
+
+extern s32 portSndStillPlays(void *state, void *sound);   /* snd.c */
+extern void portSndReown(void *state, void *owner);
+extern void portSndStop(void *state);
+
+static struct
+{
+    s32 tick;     /* -1 = free */
+    s32 epoch;
+    void *bank;
+    s32 index;
+    void *owner;
+    void *state;
+    void *sound;
+    s32 matched;  /* asked for again by the run in progress */
+} sSounds[RB_SOUNDS];
+static s32 sSoundNext;
+static s32 sSoundsInit;
+static s32 sInSimTick;
+static s32 sSoundsAgain, sSoundsNew, sSoundsStopped;   /* GE_RBLOG */
+
+/* boss.c: a simulation tick runs (sounds it starts belong to that tick) */
+void portRollbackSimTick(s32 on)
+{
+    sInSimTick = on;
+}
+
+static s32 noting(void)
+{
+    if (!sSoundsInit)
+    {
+        s32 i;
+        for (i = 0; i < RB_SOUNDS; i++)
+        {
+            sSounds[i].tick = -1;
+        }
+        sSoundsInit = 1;
+    }
+    return sInSimTick && portNetMatchActive() && netLockstepActive();
+}
+
+void portRbSoundStarted(void *bank, s32 index, void *owner, void *state, void *sound)
+{
+    s32 k;
+
+    if (!noting())
+    {
+        return;
+    }
+    k = sSoundNext;
+    sSoundNext = (sSoundNext + 1) % RB_SOUNDS;
+    sSounds[k].tick = netLockstepTick() - 1;
+    sSounds[k].epoch = netLockstepEpoch();
+    sSounds[k].bank = bank;
+    sSounds[k].index = index;
+    sSounds[k].owner = owner;
+    sSounds[k].state = state;
+    sSounds[k].sound = sound;
+    sSounds[k].matched = 1;   /* the run that started it */
+    if (sResimulating)
+    {
+        sSoundsNew++;
+    }
+}
+
+s32 portRbSoundAgain(void *bank, s32 index, void *owner, void **again)
+{
+    const s32 tick = netLockstepTick() - 1;
+    s32 i;
+
+    if (!sResimulating || !noting())
+    {
+        return 0;
+    }
+    for (i = 0; i < RB_SOUNDS; i++)
+    {
+        if (sSounds[i].tick == tick && !sSounds[i].matched && sSounds[i].bank == bank && sSounds[i].index == index
+            && sSounds[i].epoch == netLockstepEpoch())
+        {
+            sSounds[i].matched = 1;
+            sSoundsAgain++;
+            if (portSndStillPlays(sSounds[i].state, sSounds[i].sound))
+            {
+                sSounds[i].owner = owner;
+                portSndReown(sSounds[i].state, owner);
+                *again = sSounds[i].state;
+            }
+            else
+            {   /* it played once and is over: not again */
+                *again = NULL;
+                if (owner != NULL)
+                {
+                    *(void **) owner = NULL;
+                }
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* a rollback from tick `from`: the notes since are open to be asked for again */
+static void soundsReopen(s32 from)
+{
+    s32 i;
+    noting();
+    for (i = 0; i < RB_SOUNDS; i++)
+    {
+        if (sSounds[i].tick >= from)
+        {
+            sSounds[i].matched = 0;
+        }
+    }
+}
+
+/* the re-run is through: what nobody asked for again never happened */
+static void soundsSettle(s32 from)
+{
+    s32 i;
+    for (i = 0; i < RB_SOUNDS; i++)
+    {
+        if (sSounds[i].tick >= from && !sSounds[i].matched)
+        {
+            if (sSounds[i].epoch == netLockstepEpoch() && portSndStillPlays(sSounds[i].state, sSounds[i].sound))
+            {
+                portSndStop(sSounds[i].state);
+                sSoundsStopped++;
+            }
+            sSounds[i].tick = -1;
+        }
+    }
+}
+
+/* ---- music: the mission state whose music was last heard (mp_music.c) ---- */
+static s32 sMissionHeard = -1;
+extern void portMissionMusicSettle(void);
+
+void portRbMissionHeard(s32 state)
+{
+    sMissionHeard = state;
+}
+
+s32 portRbMissionHeardGet(void)
+{
+    return sMissionHeard;
+}
+
+/* a stage change the simulation asked for on a tick not yet confirmed */
+static s32 sHeldStage;
+static s32 sHeldTick = -1;
+static s32 sHeldEpoch;
+
+extern void portBossApplyStage(s32 stage);   /* boss.c */
+
+s32 portRollbackHoldStage(s32 stage)
+{
+    s32 ran;
+
+    if (!portNetMatchActive() || !netLockstepActive())
+    {
+        return 0;
+    }
+    ran = netLockstepTick() - 1;   /* the tick running now (its input is consumed) */
+    if (ran <= netLockstepConfirmed())
+    {
+        return 0;   /* every frame it ran on was real: final */
+    }
+    if (sHeldTick < 0 || sHeldEpoch != netLockstepEpoch() || ran < sHeldTick)
+    {
+        sHeldStage = stage;
+        sHeldTick = ran;
+        sHeldEpoch = netLockstepEpoch();
+    }
+    return 1;
+}
+
 static s32 slotOf(s32 tick)
 {
     return tick % RB_SLOTS;
@@ -130,18 +314,42 @@ void portRollbackFrameStart(void)
 
             gsRestore(at);
             netLockstepRewind(from);
+            if (sHeldTick >= from)
+            {   /* asked for on a tick that runs again: it asks again if it still holds */
+                sHeldTick = -1;
+            }
+            soundsReopen(from);
             rbResimulate(now - from);
+            soundsSettle(from);
+            portMissionMusicSettle();
             netLockstepRollbackDone(now - from);
             if (rbLog())
             {
-                printf("ge: rollback: tick %d guessed wrong; ran %d ticks again from %d in %.2f ms\n", (int) wrong,
-                       (int) (now - from), (int) from, netCoreNowMs() - t0);
+                printf("ge: rollback: tick %d guessed wrong; ran %d ticks again from %d in %.2f ms (sounds so far: %d kept, %d new, %d stopped)\n",
+                       (int) wrong, (int) (now - from), (int) from, netCoreNowMs() - t0, (int) sSoundsAgain,
+                       (int) sSoundsNew, (int) sSoundsStopped);
             }
         }
         else
         {   /* should not happen: every guessed tick was saved */
             printf("ge: rollback: no state to go back to for tick %d - this machine may desync\n", (int) wrong);
             netLockstepRollbackDone(0);
+        }
+    }
+    if (sHeldTick >= 0)
+    {
+        if (sHeldEpoch != netLockstepEpoch())
+        {
+            sHeldTick = -1;
+        }
+        else if (sHeldTick <= netLockstepConfirmed())
+        {
+            if (rbLog())
+            {
+                printf("ge: rollback: tick %d confirmed - the stage change it asked for goes ahead\n", (int) sHeldTick);
+            }
+            sHeldTick = -1;
+            portBossApplyStage(sHeldStage);
         }
     }
     saveIfGuessing();

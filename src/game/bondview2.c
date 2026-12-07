@@ -14990,3 +14990,27 @@ void SurroundWithExplosions(int delay)
     g_SurroundBondWithExplosionsTicks = delay + g_GlobalTimer;
     g_PlayerTickExplodeCreatePosition = 0;
 }
+
+#ifndef TARGET_N64
+#include <stddef.h>   /* offsetof */
+/* rollback (port/src/rollback/gamestate.c): each player's watch and HUD gauge
+ * buffers - the bars' display lists and vertices, the watch backdrop and static
+ * - are what a frame draws, rebuilt in place whenever they show. The render
+ * thread may be drawing the last frame out of them while the next frame rolls
+ * back; a restore that put back a tick from before a bar was ever built left a
+ * display list of zeroes there that the renderer read straight through into
+ * the fields after it. They hold nothing the simulation reads: out of the snapshot. */
+void portPlayerRenderHoles(void (*hole)(void *p, u32 n))
+{
+    s32 i;
+    for (i = 0; i < 4; i++)
+    {
+        u8 *pl = (u8 *) g_playerPointers[i];
+        if (pl != NULL)
+        {
+            hole(pl + offsetof(struct player, armor_display_values),
+                 (u32) (offsetof(struct player, healthdamagetype) - offsetof(struct player, armor_display_values)));
+        }
+    }
+}
+#endif

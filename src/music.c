@@ -940,8 +940,19 @@ void musicSeqPlayerInit(void)
  * 
  * @param track: track number to play.
  */
+#ifndef TARGET_N64
+/* rollback (port/src/rollback): a tick run again changes no music; when the
+ * corrected run ends in another mission state, rollback.c plays that change
+ * once (mp_music.c portMissionMusicSettle) */
+extern s32 portRollbackResimulating(void);
+#define MUSIC_NOT_IN_RERUN() do { if (portRollbackResimulating()) { return; } } while (0)
+#else
+#define MUSIC_NOT_IN_RERUN() do { } while (0)
+#endif
+
 void musicTrack1Play(s32 track)
 {
+    MUSIC_NOT_IN_RERUN();
     u32 trackSizeBytes;
     struct music_struct_b thing;
     u8 *temp_a0;
@@ -998,6 +1009,7 @@ void musicTrack1Play(s32 track)
  */
 void musicTrack1Stop(void)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_sndBootswitchSound)
     {
         return;
@@ -1033,6 +1045,7 @@ u16 musicTrack1GetVolume(void)
  */
 void musicTrack1ApplySeqpVol(u16 volume)
 {
+    MUSIC_NOT_IN_RERUN();
     u32 t1 = volume;
 
     g_musicXTrack1Volume = (u16)t1;
@@ -1075,6 +1088,7 @@ void musicTrack1SaveCurrentVolumeAsTrackDefault(void)
  */
 void musicTrack1FadeOut(f32 fadeTime)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_musicXTrack1Fade >= MUSIC_FADESTATE_UNSET)
     {
         g_musicXTrack1PreFadeSavedVolume = musicTrack1GetVolume();
@@ -1097,6 +1111,7 @@ void musicTrack1FadeOut(f32 fadeTime)
  */
 void musicTrack1FadeIn(f32 fadeTime, u16 volume)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_musicXTrack1Fade <= MUSIC_FADESTATE_UNSET)
     {
         alCSPPlay(g_musicXTrack1SeqPlayer);
@@ -1130,6 +1145,7 @@ void musicTrack1FadeIn(f32 fadeTime, u16 volume)
  */
 void musicTrack2Play(s32 track)
 {
+    MUSIC_NOT_IN_RERUN();
     u32 trackSizeBytes;
     struct music_struct_b thing;
     u8 *temp_a0;
@@ -1186,6 +1202,7 @@ void musicTrack2Play(s32 track)
  */
 void musicTrack2Stop(void)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_sndBootswitchSound)
     {
         return;
@@ -1222,6 +1239,7 @@ u16 musicTrack2GetVolume(void)
  */
 void musicTrack2ApplySeqpVol(u16 volume)
 {
+    MUSIC_NOT_IN_RERUN();
     u32 t1 = volume;
 
     g_musicXTrack2Volume = (u16)t1;
@@ -1263,6 +1281,7 @@ void musicTrack2SaveCurrentVolumeAsTrackDefault(void)
  */
 void musicTrack2FadeOut(f32 fadeTime)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_musicXTrack2Fade >= MUSIC_FADESTATE_UNSET)
     {
         g_musicXTrack2PreFadeSavedVolume = musicTrack2GetVolume();
@@ -1285,6 +1304,7 @@ void musicTrack2FadeOut(f32 fadeTime)
  */
 void musicTrack2FadeIn(f32 fadeTime, u16 volume)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_musicXTrack2Fade <= MUSIC_FADESTATE_UNSET)
     {
         alCSPPlay(g_musicXTrack2SeqPlayer);
@@ -1318,6 +1338,7 @@ void musicTrack2FadeIn(f32 fadeTime, u16 volume)
  */
 void musicTrack3Play(s32 track)
 {
+    MUSIC_NOT_IN_RERUN();
     u32 trackSizeBytes;
     struct music_struct_b thing;
     u8 *temp_a0;
@@ -1374,6 +1395,7 @@ void musicTrack3Play(s32 track)
  */
 void musicTrack3Stop(void)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_sndBootswitchSound)
     {
         return;
@@ -1410,6 +1432,7 @@ u16 musicTrack3GetVolume(void)
  */
 void musicTrack3ApplySeqpVol(u16 volume)
 {
+    MUSIC_NOT_IN_RERUN();
     u32 t1 = volume;
 
     g_musicXTrack3Volume = (u16)t1;
@@ -1451,6 +1474,7 @@ void musicTrack3SaveCurrentVolumeAsTrackDefault(void)
  */
 void musicTrack3FadeOut(f32 fadeTime)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_musicXTrack3Fade >= MUSIC_FADESTATE_UNSET)
     {
         g_musicXTrack3PreFadeSavedVolume = musicTrack3GetVolume();
@@ -1473,6 +1497,7 @@ void musicTrack3FadeOut(f32 fadeTime)
  */
 void musicTrack3FadeIn(f32 fadeTime, u16 volume)
 {
+    MUSIC_NOT_IN_RERUN();
     if (g_musicXTrack3Fade <= MUSIC_FADESTATE_UNSET)
     {
         alCSPPlay(g_musicXTrack3SeqPlayer);
