@@ -195,6 +195,25 @@ static void runCommand(const OvCmd *c)
                 sQuitAt = nowSeconds() + 1.2;   /* the modal's REDEPLOYING line, read */
             }
             break;
+        case OV_CMD_OPEN_URL:
+            /* only web addresses; SDL hands it to the system (ShellExecute,
+             * xdg-open; under Proton, Wine's browser bridge) */
+            if (strncmp(c->text, "https://", 8) == 0)
+            {
+                extern int SDL_OpenURL(const char *url);   /* SDL.h clashes here */
+                if (SDL_OpenURL(c->text) == 0)
+                    portOverlayToast("", "Opened in your browser", PORT_OVERLAY_TOP_RIGHT, 3.0f);
+                else
+                    portOverlayToast("NO BROWSER", c->text, PORT_OVERLAY_TOP_RIGHT, 8.0f);
+            }
+            break;
+        case OV_CMD_INVITE_SEEN:
+        {
+            extern s32 portOptFind(const char *key);           /* port_options.c */
+            extern s32 portOptSetValue(s32 i, s32 v);          /* ...sets it and saves gemp.ini */
+            portOptSetValue(portOptFind("community_invite"), 1);
+            break;
+        }
         case OV_CMD_LOCAL:
             if (!portNetInLobby() && portNetState() != PORTNET_CONNECTING)
             {

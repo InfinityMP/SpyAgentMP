@@ -79,6 +79,8 @@ enum OvCmdType
     OV_CMD_WSET_DELETE,  /* text = a saved set's name */
     OV_CMD_QUIT,         /* leave the game */
     OV_CMD_UPDATE_RESTART, /* SETTINGS > UPDATES: a staged update is ready - close for GEMP-Updater.exe */
+    OV_CMD_OPEN_URL,     /* text = an https:// address: the system's browser opens it */
+    OV_CMD_INVITE_SEEN,  /* the Discord invite card was shown: gemp.ini remembers, it never shows by itself again */
     /* SETTINGS > BUTTONS (ov_model.c, port_watchpages.c's bind API) */
     OV_CMD_BIND_DEV,     /* arg = the device to edit (0 = mouse and keyboard) */
     OV_CMD_BIND_MODE,    /* a pad: port controls <-> the N64 control styles */

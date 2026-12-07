@@ -350,6 +350,9 @@ static const struct PortOpt sOpts[] = {
     /* the updater's channel (port_update.c): Stable = vX.Y.Z only, Alpha = vX.Y.Z-rcN too.
      * Shown on the overlay's SETTINGS > UPDATES page only */
     TOGGLET("update_alpha",      "[display]", "Release Channel\n", PORTOPT_CAT_GAMEPLAY, sUpdateChannelText),
+    /* the overlay's Discord invite card was shown (overlay_ui.cpp): it shows by itself once per install.
+     * A row only so gemp.ini keeps it; no menu lists it */
+    TOGGLE("community_invite",  "[display]", "Discord Invite Seen\n", PORTOPT_CAT_GAMEPLAY),
 };
 
 #define PORTOPT_COUNT ((s32)(sizeof(sOpts) / sizeof(sOpts[0])))

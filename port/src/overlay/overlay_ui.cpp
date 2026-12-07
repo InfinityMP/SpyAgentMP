@@ -27,6 +27,8 @@
 #include "port_net.h"
 #include "port_overlay.h"
 #include "port_update.h"
+
+extern "C" int portVideoCommunityInvite(void);   /* video.c: gemp.ini community_invite */
 #include "ov_bridge.h"
 #include "ov_kit.h"
 #include "ov_osk.h"
@@ -75,6 +77,7 @@ bool gArenaFocus;             /* ...and its first frame: focus the arena in forc
 char gMatchName[24];
 char gWsetName[32];
 int gQuitAsk = -1;            /* the QUIT popup's id */
+int gBackUsedFrame = -1;      /* a card closed on B / Esc this frame: the overlay stays */
 
 OvModel gModel;              /* big: one copy, refreshed when the sim side changes it */
 int gModelVersion;
@@ -832,8 +835,132 @@ void lobbyLayout(const OvSnapshot &s, ImVec2 at, float w, float h)
     }
     gLobbyCols = true;
 }
+/* ---- ONLINE > INFINITY: the community's Discord ---------------------------------------------- */
+
+/* GoldeneyeMP's own invite (the README's): it never expires, and joining
+ * through it gives the Spy role, the one the release announcements ping */
+const char *const kInviteUrl = "https://discord.gg/RSKcUhEQvj";
+bool gInviteUp;                 /* the invite card is up */
+bool gInviteChecked;            /* this run looked at gemp.ini's community_invite */
+
+/* a wide card like Discord's own invite, in the dossier's colours: the
+ * invitation on a dark plate, why on the paper beside it. JOIN has the focus;
+ * NOT NOW and B / Esc go straight back */
+void inviteModal()
+{
+    static const char *const kId = "##invite";
+    if (!gInviteUp)
+        return;
+    if (!ImGui::IsPopupOpen(kId))
+        ImGui::OpenPopup(kId);
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    const ImVec2 size(S(1000), S(440));
+    ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(PAPER_LT));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(PAPER_EDGE));
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.02f, 0.02f, 0.02f, 0.62f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, S(2));
+    const bool open = ImGui::BeginPopupModal(kId, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+                                                                | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(3);
+    if (!open)
+        return;
+
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const float leftW = size.x * 0.44f, pad = S(40);
+    bool close = false;
+
+    /* left: the invitation */
+    dl->AddRectFilled(wp, ImVec2(wp.x + leftW, wp.y + size.y), IM_COL32(30, 28, 24, 255));
+    dl->AddRectFilled(wp, ImVec2(wp.x + size.x, wp.y + S(6)), STAMP);
+    for (int i = 0; i < 9; i++)   /* a faint crosshair behind the name: the gun barrel's rings */
+        dl->AddCircle(ImVec2(wp.x + leftW * 0.72f, wp.y + size.y * 0.42f), S(40) + i * S(26), IM_COL32(222, 211, 170, 12 + (i % 2) * 6), 0, S(2));
+    ImGui::SetCursorPos(ImVec2(pad, S(58)));
+    ImGui::BeginGroup();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(GOLD));
+    ImGui::PushFont(fontUi, S(18));
+    ImGui::TextUnformatted("YOU'VE BEEN INVITED TO JOIN");
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(PAPER_LT));
+    ImGui::PushFont(fontUi, S(64));
+    ImGui::TextUnformatted("INFINITY");
+    ImGui::PopFont();
+    ImGui::PushFont(fontType, S(18));
+    ImGui::TextUnformatted("GoldeneyeMP's home on Discord");
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+    ImGui::Dummy(ImVec2(0, S(46)));
+    if (stampButton("JOIN THE DISCORD SERVER", true, ImVec2(leftW - pad * 2, 0)))
+    {
+        send(OV_CMD_OPEN_URL, 0, kInviteUrl);
+        close = true;
+    }
+    ImGui::SetItemDefaultFocus();
+    ImGui::EndGroup();
+
+    /* right: why */
+    const float rx = leftW + pad;
+    ImGui::SetCursorPos(ImVec2(rx, S(58)));
+    ImGui::BeginGroup();
+    ImGui::PushTextWrapPos(size.x - pad);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(GOLD));
+    ImGui::PushFont(fontUi, S(22));
+    ImGui::TextUnformatted("FIND OTHER AGENTS");
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+    ImGui::Dummy(ImVec2(0, S(6)));
+    ImGui::PushFont(fontType, S(20));
+    ImGui::TextWrapped("Players meet on the Infinity Discord to set up matches, get help, and hear about new "
+                       "releases first. Joining through this invite gives you the Spy role, so release "
+                       "announcements reach you.");
+    ImGui::Dummy(ImVec2(0, S(8)));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(STAMP));
+    ImGui::TextWrapped("Don't ask for or share ROMs there.");
+    ImGui::PopStyleColor();
+    ImGui::PopFont();
+    ImGui::PopTextWrapPos();
+    ImGui::EndGroup();
+    ImGui::SetCursorPos(ImVec2(rx, size.y - S(100)));
+    if (plainButton("NOT NOW"))
+        close = true;
+    ImGui::SetCursorPos(ImVec2(rx, size.y - S(46)));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(INK_DIM));
+    ImGui::PushFont(fontType, S(17));
+    ImGui::TextUnformatted("discord.gg/RSKcUhEQvj");
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
+    {
+        close = true;
+        gBackUsedFrame = ImGui::GetFrameCount();
+    }
+    if (close)
+    {
+        gInviteUp = false;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
 {
+    if (!gInviteChecked && gModelVersion != 0)
+    {   /* the first visit to ONLINE: the invite, once per install (gemp.ini
+         * community_invite, set as soon as it shows), never over a match */
+        gInviteChecked = true;
+        if (!portVideoCommunityInvite() && !gModel.onlineMatch)
+        {
+            gInviteUp = true;
+            send(OV_CMD_INVITE_SEEN);
+        }
+    }
+    inviteModal();
     if (s.inLobby)
     {
         lobbyLayout(s, at, w, h);
@@ -859,16 +986,24 @@ void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
     else
     {
         ImGui::PushFont(fontUi, S(20));
+        /* first, never where the page starts: the community's invite card */
+        if (ImGui::RadioButton("INFINITY", false))
+            gInviteUp = true;
+        ImGui::SameLine(0, S(40));
         if (ImGui::RadioButton("FIND", gPage == PAGE_FIND))
         {
             gPage = PAGE_FIND;
             gWantRefresh = true;
         }
+        if (gPage == PAGE_FIND)
+            ImGui::SetItemDefaultFocus();
         ImGui::SameLine(0, S(40));
         if (ImGui::RadioButton("HOST", gPage == PAGE_HOST))
         {
             gPage = PAGE_HOST;
         }
+        if (gPage == PAGE_HOST)
+            ImGui::SetItemDefaultFocus();
         ImGui::PopFont();
         ImGui::Dummy(ImVec2(0, S(10)));
         if (gPage == PAGE_HOST)
@@ -2066,6 +2201,8 @@ void updatesModal(const PortUpdateInfo &u)
     }
     if (close)
     {
+        if (back)
+            gBackUsedFrame = ImGui::GetFrameCount();
         gUpdModal = false;
         ImGui::CloseCurrentPopup();
     }
@@ -2434,6 +2571,7 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
 
     /* back / leave: Esc or the pad's B, with nothing being typed and no popup up */
     if (!ImGui::IsAnyItemActive() && !capturing() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)
+        && gBackUsedFrame != ImGui::GetFrameCount()
         && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
     {
         if (gPicking)
