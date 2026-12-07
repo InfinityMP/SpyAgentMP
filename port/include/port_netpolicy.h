@@ -4,17 +4,18 @@
  * The netcode only reports what happened (port_net.h notices); this module
  * decides, and tells the players:
  *
- *   a guest left / dropped     everyone remaining is told. A host left with
- *                              no guests ends the match normally (results,
- *                              then back to the room, alone).
- *   the host left / dropped    every guest is told, leaves the match at once
- *                              and returns to the main menu.
- *   someone left the match     (LEAVE MATCH: portNetEndMatch) it ends for
- *                              everyone; all go back to MULTIPLAYER > ONLINE,
- *                              the room and its seats kept.
+ *   anyone leaves or drops     the match ends for everyone (NET_MSG_MATCH_END
+ *   mid-match (LEAVE MATCH,    from whoever saw it first); all go back to
+ *   a lost link)               MULTIPLAYER > ONLINE, the room open with whoever
+ *                              is left, and the host starts the next match.
+ *   the room is gone (host     every guest is told ("The host closed the
+ *   closed it, or the link     server" / "Connection to the host lost") and
+ *   to it died)                lands on MULTIPLAYER > ONLINE's room search.
+ *   a match ends normally      back to MULTIPLAYER > ONLINE, the room as it was.
  *
- * Nobody waits on a player who is gone: the lockstep stops waiting the
- * moment the lobby says they left (net_lockstep.c).
+ * While a tick waits for a late player the last frame is drawn again with a
+ * WAITING FOR <player> banner. A link silent for 6 s is dropped (the LAN
+ * transport's timeout), which ends the match as above.
  */
 #ifndef PORT_NETPOLICY_H
 #define PORT_NETPOLICY_H

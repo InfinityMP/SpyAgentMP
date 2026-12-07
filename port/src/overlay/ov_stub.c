@@ -32,6 +32,7 @@ void portOverlaySetInternet(int on) { (void) on; }
 int  portOverlayInternet(void) { return 0; }
 int  portOverlayOnEvent(const void *sdlEvent) { (void) sdlEvent; return 0; }
 void portOverlayRender(void *window) { (void) window; }
+void portOverlaySetBanner(const char *text) { (void) text; }
 void portOverlaySimTick(void) {}
 int  portOverlayBlocksInput(int anyButtonHeld) { (void) anyButtonHeld; return 0; }
 void portOverlaySetSoloMission(int inSoloMission) { (void) inSoloMission; }

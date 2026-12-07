@@ -3,6 +3,7 @@
  */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <ultra64.h>
 #include <bondtypes.h>
 #include <bondconstants.h>
@@ -16,16 +17,25 @@
 
 extern void portConPrintf(s32 showmsg, const char *fmt, ...);   /* port_console.c: on screen */
 extern void portConLogf(const char *fmt, ...);                  /* port_console.c: the log */
+extern void videoRepresentLast(void);                           /* video.c: the last frame again */
+
+/* where the menus go once the match's stage is gone */
+enum
+{
+    AFTER_NOTHING = 0,
+    AFTER_ROOM,          /* the room is still there: MULTIPLAYER > ONLINE, its roster */
+    AFTER_NO_ROOM        /* the room is gone: MULTIPLAYER > ONLINE, the room search */
+};
 
 static struct
 {
-    s32 backToMainMenu;   /* the room is gone: the menus return to the main menu */
-    s32 inMatch;          /* a match was played: the menus after it go back to the room */
+    s32 after;           /* AFTER_*: what the next menu frame does */
+    s32 inMatch;         /* a match was played: whatever ends it, the menus take over */
+    s32 banner;          /* the "waiting for" banner is up */
 } s;
 
 /* The message itself: on screen (the console's line, drawn over every screen,
- * menus and matches - one place to change for a dedicated banner) and in the
- * log, so a leave or a drop always leaves a trace. */
+ * menus and matches) and in the log, so a leave or a drop always leaves a trace. */
 static void tellPlayers(const char *fmt, const char *what)
 {
     char line[160];
@@ -35,9 +45,41 @@ static void tellPlayers(const char *fmt, const char *what)
     portConLogf("ge: net: %s", line);
 }
 
+/* a notice in the corner, the same words in the log */
+static void toast(const char *text)
+{
+    portConLogf("ge: net: %s\n", text);
+#ifndef __EMSCRIPTEN__
+    portOverlayToast("", text, PORT_OVERLAY_TOP_RIGHT, 5.0f);
+#else
+    portConPrintf(1, "%s\n", text);
+#endif
+}
+
 static const char *nameOf(const PortNetNotice *n)
 {
     return (n->name[0] != '\0') ? n->name : "A player";
+}
+
+/* the room is gone (the host closed it, or the link to it died - from here the
+ * two look the same when the host's own connection is the one that failed) */
+static void roomGone(const PortNetNotice *n)
+{
+    if (strstr(n->text, "closed") != NULL)
+    {
+        toast("The host closed the server");
+    }
+    else if (strstr(n->text, "lost") != NULL)
+    {
+        toast("Connection to the host lost");   /* theirs or ours: the same from here */
+    }
+    else
+    {
+        char line[160];
+        snprintf(line, sizeof(line), "Server closed (%s)", n->text);
+        toast(line);
+    }
+    s.after = AFTER_NO_ROOM;
 }
 
 /* ---- in the menus ------------------------------------------------------------------ */
@@ -45,13 +87,13 @@ static const char *nameOf(const PortNetNotice *n)
 void portNetPolicyMenuTick(void)
 {
     PortNetNotice n;
+    s32 after;
 
     while (portNetPollNotice(&n))
     {
         if (n.type == PORTNET_NOTICE_ROOM_CLOSED)
         {
-            tellPlayers("The host left - the room is closed (%s)\n", n.text);
-            s.backToMainMenu = 1;
+            roomGone(&n);
         }
         else
         {   /* the host stays, alone or with whoever is left; the setup follows
@@ -59,79 +101,146 @@ void portNetPolicyMenuTick(void)
             tellPlayers("%s left the room\n", nameOf(&n));
         }
     }
-#ifndef __EMSCRIPTEN__
     if (s.inMatch && !portNetMatchActive())
-    {   /* the match is over (it ended, or someone left it): with the room still
-         * open, back to MULTIPLAYER > ONLINE, the room and its seats as they were */
+    {   /* the match is over, however it ended */
         s.inMatch = 0;
-        if (portNetInLobby() && !s.backToMainMenu)
+        if (s.after == AFTER_NOTHING)
         {
-            portConLogf("ge: net: match over - back to MULTIPLAYER > ONLINE\n");
-            frontChangeMenu(MENU_MODE_SELECT, 0);
-            portMpEntryOpen();
-            portOverlaySetInternet(1);
-            portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, -1);
-            return;
+            s.after = portNetInLobby() ? AFTER_ROOM : AFTER_NO_ROOM;
         }
     }
-#endif
-    if (s.backToMainMenu && current_menu != MENU_MODE_SELECT)
+    after = s.after;
+    s.after = AFTER_NOTHING;
+    if (after == AFTER_NOTHING)
     {
-        s.backToMainMenu = 0;
+        return;
+    }
+#ifndef __EMSCRIPTEN__
+    /* MULTIPLAYER > ONLINE: the room as it was (the host starts the next match
+     * with whoever is left), or with no room the search for one */
+    portConLogf("ge: net: back to MULTIPLAYER > ONLINE (%s)\n", (after == AFTER_ROOM) ? "the room" : "no room");
+    frontChangeMenu(MENU_MODE_SELECT, 0);
+    portMpEntryOpen();
+    portOverlaySetInternet(1);
+    portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, (after == AFTER_ROOM) ? -1 : PORT_OVERLAY_PAGE_FIND);
+#else
+    if (after == AFTER_NO_ROOM && current_menu != MENU_MODE_SELECT)
+    {
         frontChangeMenu(MENU_MODE_SELECT, 0);
     }
-    else if (current_menu == MENU_MODE_SELECT)
-    {
-        s.backToMainMenu = 0;
-    }
+#endif
 }
 
 /* ---- in a match ---------------------------------------------------------------------- */
 
-/* the host is alone: the match ends as if time ran out - results, then the room */
-static void endMatchForLoneHost(void)
+/* the match is over for this machine: its stage goes, the menus take over */
+static void leaveMatch(s32 after)
 {
-    if (g_gameOverFlag == 0)
+    if (s.after == AFTER_NOTHING || after == AFTER_NO_ROOM)
     {
-        mpCalculateAwards(FALSE);
+        s.after = after;
     }
-}
-
-/* the host is gone: there is no match left to play - straight to the menus */
-static void leaveMatchToMainMenu(void)
-{
-    s.backToMainMenu = 1;
+    if (s.banner)
+    {
+        s.banner = 0;
+        portOverlaySetBanner(NULL);
+    }
     bossRunTitleStage();
 }
 
-/* someone (this machine too) left the match: it ends for everyone and the
- * room stays - the menus take everybody back to MULTIPLAYER > ONLINE (front.c) */
+/* someone (this machine too) left the match, or dropped: it ends for everyone
+ * and the room stays */
 static s32 matchEnded(void)
 {
     if (!portNetTakeMatchEnd())
     {
         return 0;
     }
-    tellPlayers("%s\n", "The match was ended - back to the room");
-    bossRunTitleStage();
+    tellPlayers("%s\n", "The match is over - back to the room");
+    leaveMatch(AFTER_ROOM);
     return 1;
 }
 
-/* boss.c, while a tick waits for a player's input: the one who left sends
- * none, so the end must be read here too */
+/* who has left or dropped: any of it ends the match for everyone */
+static s32 readNotices(void)
+{
+    PortNetNotice n;
+
+    while (portNetPollNotice(&n))
+    {
+        if (n.type == PORTNET_NOTICE_ROOM_CLOSED)
+        {
+            roomGone(&n);
+            leaveMatch(AFTER_NO_ROOM);
+            return 1;
+        }
+        {
+            char line[160];
+            snprintf(line, sizeof(line), "%s left the match - back to the room", nameOf(&n));
+            toast(line);
+        }
+        portNetEndMatch();   /* everyone hears it, whoever saw the drop first */
+        (void) portNetTakeMatchEnd();
+        leaveMatch(AFTER_ROOM);
+        return 1;
+    }
+    if (!portNetInLobby())
+    {   /* this machine left the room itself (LEAVE / CLOSE ROOM mid-match) */
+        leaveMatch(AFTER_NO_ROOM);
+        return 1;
+    }
+    return 0;
+}
+
+/* boss.c, while a tick waits for a player's input. The screen keeps showing
+ * the last frame with a banner naming who is late, and the match ends here
+ * too: a player who left sends no input, so no tick would run to see it. */
 void portNetPolicyStallTick(void)
 {
-    if (portNetMatchActive())
+    s32 slot, ms;
+
+    if (!portNetMatchActive())
     {
-        matchEnded();
+        return;
+    }
+    if (matchEnded() || readNotices())
+    {
+        return;
+    }
+    if (portNetWaitingFor(&slot, &ms) && ms >= 250)
+    {
+        static s32 lastShown = -1, lastFrame = -100;
+        const s32 secs = ms / 1000;
+        if (!s.banner || secs != lastShown)
+        {
+            PortNetMemberInfo mi;
+            char line[96];
+            const char *who = (portNetMemberInSlot(slot, &mi) && mi.name[0] != '\0') ? mi.name : "a player";
+            snprintf(line, sizeof(line), "WAITING FOR %s... %d S", who, (int) secs + 1);
+            portOverlaySetBanner(line);
+            s.banner = 1;
+            lastShown = secs;
+        }
+        if (ms - lastFrame >= 16 || ms < lastFrame)
+        {   /* the frozen frame again, now with the banner over it (~60 a second) */
+            lastFrame = ms;
+            videoRepresentLast();
+        }
     }
 }
 
 void portNetPolicyStageTick(void)
 {
-    PortNetNotice n;
-
-    if (!portNetMatchActive() || matchEnded())
+    if (!portNetMatchActive())
+    {
+        return;
+    }
+    if (s.banner)
+    {   /* the late player's input came: play on */
+        s.banner = 0;
+        portOverlaySetBanner(NULL);
+    }
+    if (matchEnded() || readNotices())
     {
         return;
     }
@@ -147,20 +256,5 @@ void portNetPolicyStageTick(void)
         {
             portNetEndMatch();
         }
-    }
-    while (portNetPollNotice(&n))
-    {
-        if (n.type == PORTNET_NOTICE_ROOM_CLOSED)
-        {
-            tellPlayers("The host left the match (%s)\n", n.text);
-            leaveMatchToMainMenu();
-            return;
-        }
-        tellPlayers("%s left the match\n", nameOf(&n));
-        if (portNetIsHost() && portNetMemberCount() <= 1)
-        {
-            endMatchForLoneHost();
-        }
-        /* others remain: the match goes on, the player who left stands still */
     }
 }

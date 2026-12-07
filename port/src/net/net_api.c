@@ -155,6 +155,16 @@ void portNetStageEnd(void)                       { netMatchStageEnd(); }
 s32  portNetMatchActive(void)                    { return netMatchActive(); }
 void portNetEndMatch(void)                       { netMatchRequestEnd(); }
 s32  portNetTakeMatchEnd(void)                    { return netMatchTakeEnd(); }
+s32  portNetWaitingFor(s32 *slot, s32 *ms)
+{
+    f64 waited;
+    if (!netLockstepWaiting(slot, &waited))
+    {
+        return 0;
+    }
+    *ms = (s32) waited;
+    return 1;
+}
 /* WAIT IN THE FRAME: an input that is a little late used to cost a whole retrace
  * (boss.c waits for the next one) and then a catch-up burst - a visible hitch.
  * Give it up to NET_TICK_WAIT_MS first. The browser only receives network

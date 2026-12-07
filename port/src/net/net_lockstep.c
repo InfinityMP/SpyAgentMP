@@ -367,3 +367,21 @@ s32 netLockstepPlayback(void *samples, s32 lastSample)
     }
     return index;
 }
+
+s32 netLockstepWaiting(s32 *slot, f64 *ms)
+{
+    s32 missing;
+
+    if (!s.active || s.waitingTick != s.tick)
+    {
+        return 0;
+    }
+    missing = firstMissing(s.tick);
+    if (missing < 0)
+    {
+        return 0;
+    }
+    *slot = missing;
+    *ms = netCoreNowMs() - s.waitStart;
+    return 1;
+}

@@ -5040,10 +5040,13 @@ void videoStartFrame(void)
     }
 }
 
+static Gfx *s_LastCmds;   /* the last frame's display list (videoRepresentLast) */
+
 void videoSubmitCommands(Gfx *cmds)
 {
     if (s_VideoInitDone)
     {
+        s_LastCmds = cmds;
         /* Presentation regime for this frame's DL (built just now, so a
          * mission tick's portSetSceneWide is fresh; frames nobody asserted
          * decay to pinned): see gfx_ge_aspect_pin. */
@@ -5114,7 +5117,9 @@ struct PortRtTask
     u32 lowRes;     /* gfx_low_res for this frame (Low Res gate, mission frames
                      * only); snapshotted at submit like the pin, since the
                      * render thread otherwise never sees the sync-path gate. */
+    s32 replay;     /* videoRepresentLast: the last frame again - no DONE owed for it */
 };
+static struct PortRtTask s_LastRtTask;   /* the last real frame's task (videoRepresentLast) */
 
 static SDL_Thread *s_RtThread;
 static SDL_mutex *s_RtMtx;
@@ -5179,13 +5184,16 @@ static int portRenderThreadProc(void *arg)
         gfx_run(t.cmds);
         gfx_end_frame();
 
-        SDL_LockMutex(s_RtMtx);
-        s_RtCompleted++;
-        if (s_RtCondDone != NULL)
+        if (!t.replay)
         {
-            SDL_CondSignal(s_RtCondDone);
+            SDL_LockMutex(s_RtMtx);
+            s_RtCompleted++;
+            if (s_RtCondDone != NULL)
+            {
+                SDL_CondSignal(s_RtCondDone);
+            }
+            SDL_UnlockMutex(s_RtMtx);
         }
-        SDL_UnlockMutex(s_RtMtx);
     }
     /* let go of GL: a live stop binds it on the sim thread next, and GLX/EGL
      * refuse a context still current on another thread - even a dead one */
@@ -5212,6 +5220,9 @@ void videoSubmitAsync(Gfx *cmds)
         t.pin = 0u; /* MP wide frame: fully anamorphic (mirror videoSubmitCommands) */
     }
     t.lowRes = videoRenderLines(t.viY); /* mirror videoStartFrame */
+    t.replay = 0;
+    s_LastCmds = cmds;
+    s_LastRtTask = t;
     s_FrameNum++;
 
     SDL_LockMutex(s_RtMtx);
@@ -5912,4 +5923,36 @@ s32 portRandomBlood(void)
     s32 e = videoEnvKnob("GE_RANDOMBLOOD", &env);
 
     return (e == 2) ? (s_CfgRandomBlood != 0) : e;
+}
+/* Sim thread: draw the last frame again, the overlay over it. For a stalled
+ * online match (port_netpolicy.c): no new frame is built while it waits for a
+ * player, so this is how the screen can say who it waits for. Safe because the
+ * stalled main loop builds nothing: the last frame's display list and dyn
+ * buffer stay as they were. With the render thread, a replay owes no DONE
+ * message (pendingGfx counts real frames only), and it is skipped while a
+ * real frame still waits in the slot. */
+void videoRepresentLast(void)
+{
+    if (!s_VideoInitDone || s_LastCmds == NULL)
+    {
+        return;
+    }
+    if (s_RtActive)
+    {
+        struct PortRtTask t = s_LastRtTask;   /* as it was drawn: its pin, its lines */
+
+        t.replay = 1;
+        SDL_LockMutex(s_RtMtx);
+        if (!s_RtTaskPending)
+        {
+            s_RtTask = t;
+            s_RtTaskPending = 1;
+            SDL_CondSignal(s_RtCondTask);
+        }
+        SDL_UnlockMutex(s_RtMtx);
+        return;
+    }
+    videoStartFrame();
+    videoSubmitCommands(s_LastCmds);
+    videoEndFrame();
 }

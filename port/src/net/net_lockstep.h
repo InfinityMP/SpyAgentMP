@@ -46,6 +46,8 @@ s32  netLockstepActive(void);
 
 /** Main loop, before each tick: 1 = run it now, 0 = ask again next retrace. */
 s32  netLockstepAdmit(void);
+/** 1 while the next tick waits for a player: their slot, and for how long (ms). */
+s32  netLockstepWaiting(s32 *slot, f64 *ms);
 
 /** The game's controller hook (installed by net_match.c). */
 s32  netLockstepPlayback(void *samples, s32 lastSample);

@@ -631,6 +631,40 @@ static void rightStickScroll(float dt)
     }
 }
 
+/* the banner (portOverlaySetBanner): any thread writes it, the render reads it */
+static SDL_SpinLock gBannerLock;
+static char gBanner[128];
+
+extern "C" void portOverlaySetBanner(const char *text)
+{
+    SDL_AtomicLock(&gBannerLock);
+    snprintf(gBanner, sizeof(gBanner), "%s", (text != nullptr) ? text : "");
+    SDL_AtomicUnlock(&gBannerLock);
+}
+
+/* across the top, centred: a strip of the dossier's paper */
+static void bannerDraw()
+{
+    char text[sizeof(gBanner)];
+    SDL_AtomicLock(&gBannerLock);
+    memcpy(text, gBanner, sizeof(text));
+    SDL_AtomicUnlock(&gBannerLock);
+    if (text[0] == '\0')
+    {
+        return;
+    }
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    const ImVec2 view = ImGui::GetIO().DisplaySize;
+    const float fs = ov::S(26);
+    const ImVec2 ts = ov::fontUi->CalcTextSizeA(fs, FLT_MAX, 0, text);
+    const ImVec2 a(view.x * 0.5f - ts.x * 0.5f - ov::S(28), ov::S(40));
+    const ImVec2 b(view.x * 0.5f + ts.x * 0.5f + ov::S(28), a.y + ts.y + ov::S(24));
+    dl->AddRectFilled(ImVec2(a.x + ov::S(4), a.y + ov::S(5)), ImVec2(b.x + ov::S(4), b.y + ov::S(5)), ov::SHADE);
+    dl->AddRectFilled(a, b, ov::PAPER_LT);
+    dl->AddRectFilled(a, ImVec2(a.x + ov::S(6), b.y), ov::STAMP);
+    dl->AddText(ov::fontUi, fs, ImVec2(a.x + ov::S(28), a.y + ov::S(12)), ov::INK, text);
+}
+
 extern "C" void portOverlayRender(void *window)
 {
     static bool wasCapturing, wasOpen;
@@ -664,7 +698,11 @@ extern "C" void portOverlayRender(void *window)
     }
     OvSnapshot snap;
     ovBridgeGet(&snap);
-    if (!open && !ov::anyVisible() && !(gImInit && ov::chatVisible(snap)) && !ov::chatTyping()
+    bool banner;
+    SDL_AtomicLock(&gBannerLock);
+    banner = gBanner[0] != '\0';
+    SDL_AtomicUnlock(&gBannerLock);
+    if (!open && !banner && !ov::anyVisible() && !(gImInit && ov::chatVisible(snap)) && !ov::chatTyping()
         && !(snap.inLobby && !gImInit))
     {
         return;   /* nothing to draw: no ImGui frame at all */
@@ -773,6 +811,7 @@ extern "C" void portOverlayRender(void *window)
         }
     }
     ov::chatDraw(snap, open);   /* bottom left, over the game */
+    bannerDraw();               /* online: WAITING FOR <player> */
     ov::drawLayers(open);
     if (capture && ImGui::IsMousePosValid())
     {

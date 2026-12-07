@@ -56,6 +56,9 @@ int  portOverlayCapturesInput(void);   /* the overlay, or a popup / sidebar on i
  * cancelButton, -1 = they do nothing). Each returns an id for portOverlayResult:
  * -1 no answer yet, -2 closed without one, else the button's index. */
 int  portOverlayToast(const char *title, const char *text, int corner, float seconds);
+/* any thread: a banner across the top of the screen until set to NULL (online:
+ * WAITING FOR <player>) */
+void portOverlaySetBanner(const char *text);
 int  portOverlayPopup(const char *title, const char *text, const char *const *buttons, int count, int cancelButton);
 
 enum   /* a toast's button, in the glyphs of the device in use (keyboard: the key beside) */

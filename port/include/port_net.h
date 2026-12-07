@@ -113,7 +113,8 @@ void portNetStageBegin(s32 stage);                /* boss.c, stage load */
 void portNetStageEnd(void);                       /* boss.c, stage unload */
 s32  portNetMatchActive(void);
 void portNetEndMatch(void);                       /* leave the match: it ends for all, the room stays */
-s32  portNetTakeMatchEnd(void);                    /* port_netpolicy.c: 1 once when the match was ended */
+s32  portNetTakeMatchEnd(void);
+s32  portNetWaitingFor(s32 *slot, s32 *ms);         /* 1 while a match tick waits on a player's input */                    /* port_netpolicy.c: 1 once when the match was ended */
 s32  portNetTickReady(void);                      /* boss.c tick admission */
 
 /* per-player input for the tick being simulated (input_pc.c, bondview2.c) */
