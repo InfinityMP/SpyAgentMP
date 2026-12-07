@@ -52,6 +52,10 @@ const char *portMpOvWeaponName(int item);
 
 /* the port's own cheats (Line Mode, Sniper/Rocket, Enemy FF, Unlock Doors):
  * never earned, always offered; set outside a mission, which picks them up */
+/* the arenas' icons (Rare's stage select photos): the texture of arena i, the
+ * "level" row's values; -1 past the last */
+int portMpOvArenaCount(void);
+int portMpOvArenaTexture(int arena);
 int portMpOvCheatCount(void);
 const char *portMpOvCheatName(int k);
 int portMpOvCheatOn(int k);

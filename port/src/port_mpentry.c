@@ -3,7 +3,9 @@
  *
  * Pages, all on the mode select's four-row grid (rows at y 188/220/252/284,
  * picked by the cursor's height like the difficulty and mode menus):
- *   MODE        1. LOCAL  2. HOST  3. JOIN
+ *   MODE        desktop: 1. LOCAL  2. INTERNET (the overlay's ONLINE tab, over
+ *               this page: closing it comes back here)
+ *               browser: 1. LOCAL  2. HOST  3. JOIN
  *   LOBBIES     the lobbies found, ENTER ADDRESS (desktop), REFRESH
  *   ADDRESS     typing a host's address (desktop LAN)
  *   CONNECTING  hosting / joining in progress; becomes ONLINE once in a lobby
@@ -63,6 +65,7 @@ typedef enum RowAction
     ROW_LOCAL,
     ROW_HOST,
     ROW_JOIN,
+    ROW_INTERNET,    /* desktop: the overlay's rooms */
     ROW_LOBBY,       /* arg = lobby index */
     ROW_ADDRESS,
     ROW_REFRESH
@@ -160,9 +163,15 @@ static void buildModePage(void)
 {
     s.rowCount = 0;
     s.firstRow = 1;   /* vanilla's rows: 220 / 252 / 284 */
+#ifndef __EMSCRIPTEN__
+    /* LOCAL waits while a room is open or being joined: INTERNET has it */
+    addRow(ROW_LOCAL, 0, portMpEntryLocalAvailable() && !portNetInLobby() && portNetState() != PORTNET_CONNECTING, "LOCAL");
+    addRow(ROW_INTERNET, 0, 1, "INTERNET");
+#else
     addRow(ROW_LOCAL, 0, portMpEntryLocalAvailable(), "LOCAL");
     addRow(ROW_HOST, 0, 1, "HOST");
     addRow(ROW_JOIN, 0, 1, "JOIN");
+#endif
 }
 
 /* LOBBIES: rows the list may use (the rest are ENTER ADDRESS and REFRESH) */
@@ -325,13 +334,14 @@ static PortMpEntryResult activateRow(const Row *row)
     switch (row->action)
     {
         case ROW_LOCAL:
+#ifndef __EMSCRIPTEN__
+            portOverlaySetInternet(0);
+#endif
             return PORT_MPENTRY_LOCAL;
 #ifndef __EMSCRIPTEN__
-        case ROW_HOST:   /* desktop: the overlay's dossier has the rooms (port_overlay.h) */
-            portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, PORT_OVERLAY_PAGE_HOST);
-            break;
-        case ROW_JOIN:
-            portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, PORT_OVERLAY_PAGE_FIND);
+        case ROW_INTERNET:   /* the overlay's dossier has the rooms (port_overlay.h); B there comes back here */
+            portOverlaySetInternet(1);
+            portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, portNetInLobby() ? -1 : PORT_OVERLAY_PAGE_FIND);
             break;
 #else
         case ROW_HOST:   /* the browser has no overlay: these pages */
@@ -476,6 +486,9 @@ PortMpEntryResult portMpEntryInterface(void)
             {
                 playBack();
                 s.page = PAGE_CLOSED;
+#ifndef __EMSCRIPTEN__
+                portOverlaySetInternet(0);   /* a room still open keeps the tabs (portOverlayInternet) */
+#endif
                 return PORT_MPENTRY_BACK;
             }
             buildModePage();   /* a pad may be plugged in or out */

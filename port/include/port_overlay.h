@@ -19,18 +19,22 @@ extern "C" {
 
 enum
 {
-    PORT_OVERLAY_TAB_CONNECTION = 0,   /* rooms, hosting, the lobby */
+    PORT_OVERLAY_TAB_ONLINE = 0,       /* rooms, hosting, the lobby */
     PORT_OVERLAY_TAB_GAME,             /* the match's options: the host edits, guests read */
     PORT_OVERLAY_TAB_PLAYER,           /* name, character, the player's own options */
     PORT_OVERLAY_TAB_SETTINGS,         /* the port's settings */
-    PORT_OVERLAY_TAB_COUNT,
-    PORT_OVERLAY_TAB_ONLINE = PORT_OVERLAY_TAB_CONNECTION
+    PORT_OVERLAY_TAB_COUNT
 };
+/* ONLINE / GAME / PLAYER show only in internet play: MULTIPLAYER > INTERNET
+ * turned it on (port_mpentry.c), or a room is joined / being joined; else the
+ * overlay is SETTINGS alone. Any thread. */
+void portOverlaySetInternet(int on);
+int  portOverlayInternet(void);
 
 enum
 {
-    PORT_OVERLAY_PAGE_FIND = 0,   /* CONNECTION: the room list */
-    PORT_OVERLAY_PAGE_HOST,       /* CONNECTION: open a room */
+    PORT_OVERLAY_PAGE_FIND = 0,   /* ONLINE: the room list */
+    PORT_OVERLAY_PAGE_HOST,       /* ONLINE: open a room */
     PORT_OVERLAY_PAGE_CHARS = 16, /* PLAYER: the character picker */
     PORT_OVERLAY_PAGE_OSK = 17    /* tests: PLAYER with the keyboard open on the name */
 };

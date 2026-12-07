@@ -248,7 +248,12 @@ void oskOpenNext() { gOpenNext = true; }
 bool oskField(const char *label, char *buf, int cap, OskFilter filter)
 {
     const ImGuiID id = ImGui::GetItemID();
-    if (!K.open && !K.wantOpen && ((ImGui::IsItemActivated() && padFamily() != PadFamily::Keyboard) || gOpenNext))
+    /* A on the focused field. ImGui's pad navigation starts text editing only on
+     * Y (its "input" action); A merely activates, which an InputText ignores, so
+     * IsItemActivated alone never saw the pad's A. Y still works too. */
+    const bool padA = padFamily() != PadFamily::Keyboard && ImGui::IsItemFocused()
+                      && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false);
+    if (!K.open && !K.wantOpen && (padA || (ImGui::IsItemActivated() && padFamily() != PadFamily::Keyboard) || gOpenNext))
     {
         gOpenNext = false;
         ImGui::ClearActiveID();   /* the keyboard types, not the field */

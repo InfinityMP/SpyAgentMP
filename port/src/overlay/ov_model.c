@@ -148,7 +148,7 @@ static OvModel sBuild;               /* sim thread scratch */
 static int sDirty = 1;
 static int sWantPhotos;              /* under the bridge lock */
 static int sPhotosReady;             /* under the bridge lock */
-static OvPhoto sPhotos[OV_PHOTOS];
+static OvPhoto sPhotos[OV_PRINTS];
 static s32 sWset[8];                 /* the custom set being edited */
 static int sWsetLoaded;
 static s32 sBindDev;                 /* SETTINGS > BUTTONS: the device being edited */
@@ -736,6 +736,45 @@ static void decodePhotos(void)
         }
     }
     portConLogf("ge: overlay: %d character portraits from the ROM\n", ok);
+
+    /* the arenas: Rare's stage select photo, one 68 x 44 greyscale texture each */
+    ok = 0;
+    for (ph = 0; ph < OV_ARENAS && ph < portMpOvArenaCount(); ph++)
+    {
+        struct texpool pool;
+        const struct tex *t;
+        const int num = portMpOvArenaTexture(ph);
+        unsigned char *rgba;
+
+        if (num < 0)
+        {
+            continue;
+        }
+        texInitPool(&pool, poolMem, sizeof(poolMem));
+        texLoadFromTextureNum(num, &pool);
+        t = texFindInPool(num, &pool);
+        if (t == NULL || t->data == NULL)
+        {
+            continue;
+        }
+        rgba = (unsigned char *) calloc((size_t) t->width * (size_t) t->height, 4);
+        if (rgba == NULL)
+        {
+            continue;
+        }
+        if (!putTile(t, rgba, t->width, t->height, 0, 0))
+        {
+            free(rgba);
+            continue;
+        }
+        ovBridgeLock();
+        sPhotos[OV_PHOTOS + ph].w = t->width;
+        sPhotos[OV_PHOTOS + ph].h = t->height;
+        sPhotos[OV_PHOTOS + ph].rgba = rgba;
+        ovBridgeUnlock();
+        ok++;
+    }
+    portConLogf("ge: overlay: %d arena photos from the ROM\n", ok);
 }
 
 /* ---- sim thread: front.c's menu tick ------------------------------------------------------- */

@@ -23,7 +23,8 @@ static OvSnapshot sSnap;
 static int sSearching, sSearchListVersion, sSearchStatusVersion;
 static int sMpSetupPending;     /* LOCAL: front.c takes the game to Rare's multiplayer setup */
 static int sSoloMission;
-static int sOverlayEnvPage, sOverlayEnvTab;   /* GE_OVERLAY=find|host|game|player|settings[,ticks] */
+static int sOverlayEnvPage, sOverlayEnvTab;
+static volatile int sInternet;  /* MULTIPLAYER > INTERNET: the online tabs show */
 
 /* overlay.cpp's SDL mutex: this file stays free of SDL's headers, which clash
  * with the game's freestanding C headers */
@@ -36,6 +37,20 @@ static void unlock(void)
 {
     ovBridgeUnlock();
 }
+
+void portOverlaySetInternet(int on)
+{
+    sInternet = on != 0;
+    lock();
+    sSnap.internet = portOverlayInternet();   /* the UI's next frame already knows */
+    unlock();
+}
+
+int portOverlayInternet(void)
+{
+    /* also in a room, or on the way into one, however it was reached */
+    return sInternet || portNetInLobby() || portNetState() == PORTNET_CONNECTING || portNetMatchActive();
+}   /* GE_OVERLAY=find|host|game|player|settings[,ticks] */
 
 void ovBridgePush(const OvCmd *cmd)
 {
@@ -178,11 +193,15 @@ void portOverlaySimTick(void)
             ticks = (comma != NULL) ? atoi(comma + 1) : 180;
             sOverlayEnvPage = (e != NULL && e[0] == 'h') ? PORT_OVERLAY_PAGE_HOST : (e != NULL && e[0] == 'c') ? PORT_OVERLAY_PAGE_CHARS : (e != NULL && e[0] == 'o') ? PORT_OVERLAY_PAGE_OSK : PORT_OVERLAY_PAGE_FIND;
             sOverlayEnvTab = (e == NULL) ? 0 : (e[0] == 'g' || e[0] == 'w') ? PORT_OVERLAY_TAB_GAME : (e[0] == 'p' || e[0] == 'c' || e[0] == 'o') ? PORT_OVERLAY_TAB_PLAYER
-                           : e[0] == 's' ? PORT_OVERLAY_TAB_SETTINGS : PORT_OVERLAY_TAB_CONNECTION;
+                           : e[0] == 's' ? PORT_OVERLAY_TAB_SETTINGS : PORT_OVERLAY_TAB_ONLINE;
         }
         if (pending && --ticks <= 0)
         {
             pending = 0;
+            if (sOverlayEnvTab != PORT_OVERLAY_TAB_SETTINGS)
+            {
+                portOverlaySetInternet(1);   /* tests: the online tabs */
+            }
             portOverlayOpen(sOverlayEnvTab, sOverlayEnvPage);
         }
     }
@@ -223,7 +242,7 @@ void portOverlaySimTick(void)
         wasActive = active;
     }
 
-    if (!portOverlayIsOpen() && !portNetInLobby() && sSnap.netState == portNetState())
+    if (!portOverlayIsOpen() && !portNetInLobby() && sSnap.netState == portNetState() && sSnap.internet == portOverlayInternet())
     {
         return;   /* closed and nothing online: the snapshot can wait */
     }
@@ -286,6 +305,7 @@ void portOverlaySimTick(void)
     snap.beholder = netBhAvailable();
     snap.publish = netBhPublish();
     snap.soloMission = sSoloMission;
+    snap.internet = portOverlayInternet();
 
     lock();
     sSnap = snap;

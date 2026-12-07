@@ -36,10 +36,10 @@ using namespace ov;
 
 namespace {
 
-const char *const kTabs[PORT_OVERLAY_TAB_COUNT] = { "CONNECTION", "GAME", "PLAYER", "SETTINGS" };
-enum { PAGE_FIND = PORT_OVERLAY_PAGE_FIND, PAGE_HOST = PORT_OVERLAY_PAGE_HOST, PAGE_LOCAL };
+const char *const kTabs[PORT_OVERLAY_TAB_COUNT] = { "ONLINE", "GAME", "PLAYER", "SETTINGS" };
+enum { PAGE_FIND = PORT_OVERLAY_PAGE_FIND, PAGE_HOST = PORT_OVERLAY_PAGE_HOST };
 
-int gTab = PORT_OVERLAY_TAB_CONNECTION;
+int gTab = PORT_OVERLAY_TAB_ONLINE;
 int gPage = PAGE_FIND;
 int gSetCat;
 char gName[24];
@@ -66,6 +66,8 @@ void claimLeftRight()
 bool gPickerFocus;
 bool gWsetEdit;               /* GAME: the custom weapon set's page is up */
 bool gMatchesUp;              /* GAME: the saved match settings' page is up */
+bool gArenaPick;              /* ONLINE: the arena picker is up */
+bool gArenaFocus;             /* ...and its first frame: focus the arena in force */
 char gMatchName[24];
 char gWsetName[32];
 int gQuitAsk = -1;            /* the QUIT popup's id */
@@ -76,7 +78,7 @@ int gModelVersion;
 /* Rare draws the portraits 35 x 42 per tile (front.c, the character select): 5:6 */
 const float kPhotoTall = 42.0f / 35.0f;
 
-GLuint gPhotoTex[OV_PHOTOS];
+GLuint gPhotoTex[OV_PRINTS];
 bool gPhotosUp;
 
 void send(int type, int arg = 0, const char *text = nullptr)
@@ -102,7 +104,7 @@ void uploadPhotos()
     }
     GLint bound = 0;
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
-    for (int i = 0; i < OV_PHOTOS; i++)
+    for (int i = 0; i < OV_PRINTS; i++)
     {
         if (ph[i].rgba == nullptr)
         {
@@ -129,7 +131,7 @@ void photo(ImDrawList *dl, ImVec2 p, ImVec2 size, int ph, bool lit = false)
     dl->AddRectFilled(ImVec2(p.x + S(4), p.y + S(5)), ImVec2(b.x + S(4), b.y + S(5)), IM_COL32(0, 0, 0, 60));
     dl->AddRectFilled(p, b, IM_COL32(244, 242, 234, 255));
     const ImVec2 ip(p.x + m, p.y + m), ib(b.x - m, b.y - m);
-    if (ph >= 0 && ph < OV_PHOTOS && gPhotoTex[ph] != 0)
+    if (ph >= 0 && ph < OV_PRINTS && gPhotoTex[ph] != 0)
     {
         /* the prints are greyscale; warm them a touch, as old photographs */
         dl->AddImage(ImTextureRef((ImTextureID) (intptr_t) gPhotoTex[ph]), ip, ib, ImVec2(0, 0), ImVec2(1, 1),
@@ -295,9 +297,10 @@ struct RowResult
     int step = 0;        /* -1 / +1 */
     int pick = -1;       /* a choice index from the list */
     bool focused = false;
+    bool open = false;   /* opensPage: the body was clicked / A pressed on it */
 };
 
-RowResult choiceRow(const PortMpOvRow &r, bool editable, float width)
+RowResult choiceRow(const PortMpOvRow &r, bool editable, float width, bool opensPage = false)
 {
     RowResult res;
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -346,6 +349,8 @@ RowResult choiceRow(const PortMpOvRow &r, bool editable, float width)
                 res.step = 1;
             else if (mx >= lx - arrowW * 0.5f && mx <= lx + arrowW * 0.5f)
                 res.step = -1;
+            else if (opensPage)
+                res.open = true;   /* its own page (the arenas' photos) */
             else if (r.count > 0 && !ImGui::GetIO().NavActive)
                 ImGui::OpenPopup("choices");
             else
@@ -590,34 +595,8 @@ void hostPage(const OvSnapshot &s, float width)
     }
     ImGui::Dummy(ImVec2(0, S(10)));
     ImGui::PushTextWrapPos(width);
-    label("The scenario, arena and weapons are on the GAME tab: set them while the agents arrive.");
+    label("The scenario, arena and weapons are set beside the roster once the room is open: set them while the agents arrive.");
     ImGui::PopTextWrapPos();
-}
-
-void localPage(const OvSnapshot &s, float width)
-{
-    heading("LOCAL OPERATION");
-    ImGui::PushTextWrapPos(width);
-    typed("%s", "Split screen on this machine, two to four controllers, as the cartridge plays it.");
-    ImGui::PopTextWrapPos();
-    ImGui::Dummy(ImVec2(0, S(18)));
-    const bool can = gModel.localAvailable && gModel.frontMenus && !s.soloMission;
-    if (!gModel.localAvailable)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(STAMP));
-        typed("CONNECT A SECOND CONTROLLER.");
-        ImGui::PopStyleColor();
-    }
-    else if (!gModel.frontMenus)
-    {
-        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(STAMP));
-        typed("RETURN TO THE FOLDERS FIRST.");
-        ImGui::PopStyleColor();
-    }
-    if (stampButton("TO THE SETUP", can))
-    {
-        send(OV_CMD_LOCAL);
-    }
 }
 
 void connectingPage(const OvSnapshot &s)
@@ -638,21 +617,21 @@ void connectingPage(const OvSnapshot &s)
     }
 }
 
-void lobbyPage(const OvSnapshot &s, float width, float height)
+/* the room's roster, with READY / START and LEAVE under it */
+void rosterPanel(const OvSnapshot &s, float width)
 {
     char title[64];
     snprintf(title, sizeof(title), "OPERATION: %s", s.lobbyName);
     heading(title);
-    label(s.isHost ? "YOU ARE THE HOST  -  THE MATCH IS SET ON THE GAME TAB" : "HOSTED BY ANOTHER AGENT  -  THE MATCH IS ON THE GAME TAB");
+    label(s.isHost ? "YOU ARE THE HOST" : "HOSTED BY ANOTHER AGENT");
 
     const ImGuiTableFlags tf = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_BordersOuterH
                              | ImGuiTableFlags_SizingStretchProp;
-    if (ImGui::BeginTable("roster", 4, tf, ImVec2(width, 0)))
+    if (ImGui::BeginTable("roster", 3, tf, ImVec2(width, 0)))
     {
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, S(50));
-        ImGui::TableSetupColumn("AGENT", ImGuiTableColumnFlags_WidthStretch, 2.5f);
-        ImGui::TableSetupColumn("STATUS", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-        ImGui::TableSetupColumn("LINE", ImGuiTableColumnFlags_WidthStretch, 1.6f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, S(36));
+        ImGui::TableSetupColumn("AGENT", ImGuiTableColumnFlags_WidthStretch, 2.2f);
+        ImGui::TableSetupColumn("STATUS", ImGuiTableColumnFlags_WidthStretch, 1.3f);
         ImGui::PushFont(fontUi, S(17));
         ImGui::TableHeadersRow();
         ImGui::PopFont();
@@ -660,7 +639,7 @@ void lobbyPage(const OvSnapshot &s, float width, float height)
         {
             const OvMember &m = s.members[i];
             char buf[32];
-            ImGui::TableNextRow(0, S(38));
+            ImGui::TableNextRow(0, S(34));
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
             ImGui::Text("P%d", i + 1);
@@ -673,15 +652,14 @@ void lobbyPage(const OvSnapshot &s, float width, float height)
                 ImGui::PopStyleColor();
                 continue;
             }
-            typed("%s%s", m.name, m.isYou ? "  (YOU)" : "");
+            typed("%s%s", m.name, m.isYou ? " (YOU)" : "");
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s", linkText(m, buf, sizeof(buf)));   /* the line: ping, relay */
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(m.isHost ? GOLD : m.ready ? GO : INK_DIM));
             ImGui::TextUnformatted(m.isHost ? "HOST" : m.ready ? "READY" : "NOT READY");
             ImGui::PopStyleColor();
-            ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(linkText(m, buf, sizeof(buf)));
         }
         ImGui::EndTable();
     }
@@ -694,28 +672,33 @@ void lobbyPage(const OvSnapshot &s, float width, float height)
         {
             send(OV_CMD_START);
         }
-        ImGui::SameLine();
-        ImGui::AlignTextToFramePadding();
-        label(s.matchActive ? "MISSION UNDER WAY" : s.memberCount < 2 ? "WAITING FOR AGENTS" : s.allReady ? "ALL AGENTS READY" : "WAITING FOR EVERY AGENT TO BE READY");
     }
-    else
+    else if (stampButton(s.ready ? "STAND DOWN" : "READY", !s.matchActive))
     {
-        if (stampButton(s.ready ? "STAND DOWN" : "READY", !s.matchActive))
-        {
-            send(OV_CMD_READY, s.ready ? 0 : 1);
-        }
+        send(OV_CMD_READY, s.ready ? 0 : 1);
     }
-    ImGui::SameLine(width - S(170));
+    ImGui::SameLine();
     if (plainButton(s.isHost ? "CLOSE ROOM" : "LEAVE"))
     {
         send(OV_CMD_LEAVE);
         gAsked = false;
     }
-    ImGui::Dummy(ImVec2(0, S(6)));
+    if (s.isHost)
+    {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+        label(s.matchActive ? "MISSION UNDER WAY" : s.memberCount < 2 ? "WAITING FOR AGENTS" : s.allReady ? "ALL AGENTS READY" : "WAITING FOR EVERY AGENT TO BE READY");
+        ImGui::PopTextWrapPos();
+    }
+}
 
+/* the room's chat, the width of the sheet */
+void commsPanel(const OvSnapshot &s, float width, float height)
+{
     label("COMMS");
-    const float chatH = height - (ImGui::GetCursorScreenPos().y - ImGui::GetWindowPos().y) - S(10);
-    ImGui::BeginChild("comms", ImVec2(width, chatH > S(120) ? chatH - S(50) : S(70)), ImGuiChildFlags_Borders);
+    const float lineH = S(44);
+    float logH = height - ImGui::GetTextLineHeightWithSpacing() - lineH - S(8);
+    if (logH < S(60)) logH = S(60);
+    ImGui::BeginChild("comms", ImVec2(width, logH), ImGuiChildFlags_Borders);
     ImGui::PushFont(fontType, S(19));
     for (int i = s.chatCount - 1; i >= 0; i--)
     {
@@ -750,8 +733,76 @@ void lobbyPage(const OvSnapshot &s, float width, float height)
     }
 }
 
+void gameTab(const OvSnapshot &s, ImVec2 at, float w, float h);
+void gameRows(int fromSec, int toSec, float width);
+void wsetPage(ImVec2 at, float w, float h);
+void matchesPage(ImVec2 at, float w, float h);
+void arenaPage(ImVec2 at, float w, float h);
+
+/* ONLINE in a room: the roster | the match's options over the chat */
+void lobbyLayout(const OvSnapshot &s, ImVec2 at, float w, float h)
+{
+    if (gArenaPick)
+    {
+        arenaPage(at, w, h);
+        return;
+    }
+    if (gWsetEdit)
+    {
+        wsetPage(at, w, h);
+        return;
+    }
+    if (gMatchesUp)
+    {
+        matchesPage(at, w, h);
+        return;
+    }
+    const float gap = S(40);
+    const float topH = h * 0.62f;
+    const float leftW = w * 0.36f;
+    const float rightX = at.x + leftW + gap;
+    const float rightW = at.x + w - rightX;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+
+    ImGui::SetCursorScreenPos(at);
+    ImGui::BeginChild("roster", ImVec2(leftW, topH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    rosterPanel(s, leftW - S(8));
+    ImGui::EndChild();
+    dl->AddLine(ImVec2(rightX - gap * 0.5f, at.y), ImVec2(rightX - gap * 0.5f, at.y + topH), IM_COL32(38, 32, 22, 50), S(2));
+
+    ImGui::SetCursorScreenPos(ImVec2(rightX, at.y));
+    ImGui::BeginChild("match", ImVec2(rightW, topH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    {
+        const ImVec2 top = ImGui::GetCursorPos();
+        heading("THE MATCH");
+        const ImVec2 below = ImGui::GetCursorPos();
+        ImGui::SetCursorPos(ImVec2(top.x + rightW - S(210), top.y + S(2)));
+        if (plainButton("SAVED MATCHES..."))
+            gMatchesUp = true;
+        ImGui::SetCursorPos(below);
+    }
+    if (!gModel.gameEditable && gModel.gameWhy[0] != '\0')
+        label(gModel.gameWhy);
+    ImGui::BeginChild("rows", ImVec2(0, 0), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    gameRows(PORT_MPOV_SEC_MATCH, PORT_MPOV_SEC_CHEATS, ImGui::GetContentRegionAvail().x - S(14));
+    ImGui::EndChild();
+    ImGui::EndChild();
+
+    const float chatY = at.y + topH + S(14);
+    dl->AddLine(ImVec2(at.x, chatY - S(7)), ImVec2(at.x + w, chatY - S(7)), IM_COL32(38, 32, 22, 50), S(2));
+    ImGui::SetCursorScreenPos(ImVec2(at.x, chatY));
+    ImGui::BeginChild("chat", ImVec2(w, at.y + h - chatY), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    commsPanel(s, w - S(8), at.y + h - chatY);
+    ImGui::EndChild();
+}
 void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
 {
+    if (s.inLobby)
+    {
+        lobbyLayout(s, at, w, h);
+        return;
+    }
+    gArenaPick = gWsetEdit = gMatchesUp = false;   /* the room's pages went with it */
     const float cardW = S(250);
     ImGui::SetCursorScreenPos(at);
     ImGui::BeginGroup();
@@ -764,11 +815,7 @@ void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
 
     ImGui::SetCursorScreenPos(ImVec2(rightX, at.y));
     ImGui::BeginChild("page", ImVec2(rightW, h), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    if (s.inLobby)
-    {
-        lobbyPage(s, rightW, h);
-    }
-    else if (gAsked || s.netState == PORTNET_CONNECTING)
+    if (gAsked || s.netState == PORTNET_CONNECTING)
     {
         connectingPage(s);
     }
@@ -785,17 +832,10 @@ void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
         {
             gPage = PAGE_HOST;
         }
-        ImGui::SameLine(0, S(40));
-        if (ImGui::RadioButton("LOCAL", gPage == PAGE_LOCAL))
-        {
-            gPage = PAGE_LOCAL;
-        }
         ImGui::PopFont();
         ImGui::Dummy(ImVec2(0, S(10)));
         if (gPage == PAGE_HOST)
             hostPage(s, rightW);
-        else if (gPage == PAGE_LOCAL)
-            localPage(s, rightW);
         else
             findPage(s, rightW, h - S(60));
     }
@@ -849,7 +889,14 @@ void gameRows(int fromSec, int toSec, float width)
             }
             continue;
         }
-        const RowResult res = choiceRow(r, gModel.gameEditable != 0, width);
+        const bool arena = strcmp(r.key, "level") == 0;
+        const RowResult res = choiceRow(r, gModel.gameEditable != 0, width, arena);
+        if (res.open)
+        {
+            gArenaPick = true;
+            gArenaFocus = true;
+            continue;
+        }
         int pick = res.pick;
         if (res.step != 0)
         {
@@ -1042,6 +1089,66 @@ void matchesPage(ImVec2 at, float w, float h)
     ImGui::EndChild();
 }
 
+/* ONLINE > the Arena row: Rare's stage select photos, as the character picker */
+void arenaPage(ImVec2 at, float w, float h)
+{
+    const PortMpOvRow *row = nullptr;
+    for (int i = 0; i < gModel.gameCount; i++)
+        if (strcmp(gModel.game[i].key, "level") == 0) row = &gModel.game[i];
+    const bool editable = gModel.gameEditable != 0 && row != nullptr && !row->locked;
+
+    ImGui::SetCursorScreenPos(at);
+    heading("SELECT AN ARENA");
+    if (!editable && gModel.gameWhy[0] != '\0')
+        label(gModel.gameWhy);
+    const float gridTop = ImGui::GetCursorScreenPos().y;
+    ImGui::SetCursorScreenPos(ImVec2(at.x, gridTop));
+    ImGui::BeginChild("arenas", ImVec2(w, at.y + h - gridTop - S(50)), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float avail = ImGui::GetContentRegionAvail().x - S(16);
+    const float x0 = ImGui::GetCursorScreenPos().x;
+    const float cell = S(216), cellH = cell * 44.0f / 68.0f, nameH = S(34), minGap = S(22);
+    int cols = (int) ((avail + minGap) / (cell + minGap));
+    if (cols < 1) cols = 1;
+    const float gap = cols > 1 ? (avail - cell * (float) cols) / (float) (cols - 1) : 0.0f;
+    int picked = -1;
+    for (int k = 0; row != nullptr && k < row->count; k++)
+    {
+        const int arena = row->values[k];
+        if (k % cols != 0)
+            ImGui::SameLine(0, gap);
+        else
+            ImGui::SetCursorScreenPos(ImVec2(x0, ImGui::GetCursorScreenPos().y + (k > 0 ? S(12) : S(4))));
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::PushID(k);
+        if (ImGui::InvisibleButton("a", ImVec2(cell, cellH + nameH), ImGuiButtonFlags_EnableNav) && editable)
+            picked = arena;
+        const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+        if (gArenaFocus && k == row->cur)
+        {
+            ImGui::SetKeyboardFocusHere(-1);
+            ImGui::SetScrollHereY(0.4f);
+            gArenaFocus = false;
+        }
+        ImGui::PopID();
+        photo(dl, p, ImVec2(cell, cellH), arena >= 0 && arena < OV_ARENAS ? OV_PHOTOS + arena : -1, lit || k == row->cur);
+        const float fs = S(17);
+        const char *name = row->choice[k];
+        const ImVec2 ts = fontType->CalcTextSizeA(fs, FLT_MAX, 0, name);
+        dl->AddText(fontType, fs, ImVec2(p.x + (cell - ts.x) * 0.5f, p.y + cellH + S(9)), lit ? STAMP : INK, name);
+    }
+    gArenaFocus = false;
+    ImGui::Dummy(ImVec2(0, S(10)));
+    ImGui::EndChild();
+    ImGui::SetCursorScreenPos(ImVec2(at.x, ImGui::GetCursorScreenPos().y + S(8)));
+    if (plainButton("< BACK TO THE MATCH"))
+        gArenaPick = false;
+    if (picked >= 0)
+    {
+        send(OV_CMD_GAMESET, picked, "level");
+        gArenaPick = false;
+    }
+}
 void gameTab(const OvSnapshot &s, ImVec2 at, float w, float h)
 {
     (void) s;
@@ -1763,7 +1870,7 @@ extern "C" void ovUiOpened(int tab, int page)
 {
     if (tab >= 0 && tab < PORT_OVERLAY_TAB_COUNT)
     {
-        gTab = tab;
+        gTab = tab == PORT_OVERLAY_TAB_GAME ? PORT_OVERLAY_TAB_ONLINE : tab;   /* the match is on ONLINE */
     }
     gPicking = page == PORT_OVERLAY_PAGE_CHARS;
     if (page == PORT_OVERLAY_PAGE_OSK) oskOpenNext();
@@ -1771,6 +1878,7 @@ extern "C" void ovUiOpened(int tab, int page)
     {   /* tests: GE_OVERLAY=wset opens the custom weapon set's page */
         const char *e = getenv("GE_OVERLAY");
         if (e != nullptr && e[0] == 'w' && tab == PORT_OVERLAY_TAB_GAME) gWsetEdit = true;
+        if (e != nullptr && e[0] == 'g' && e[1] == 'a' && e[2] == 'r' && tab == PORT_OVERLAY_TAB_GAME) { gArenaPick = true; gArenaFocus = true; }   /* "garena" */
         if (e != nullptr && e[0] == 'g' && e[1] == 'm' && tab == PORT_OVERLAY_TAB_GAME) gMatchesUp = true;   /* "gmatches" */
         if (e != nullptr && e[0] == 's' && e[1] == 'b' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = kButtonsCat;   /* "sbuttons" */
         if (e != nullptr && e[0] == 's' && e[1] == 'g' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = 4;             /* "sgameplay" */
@@ -1837,10 +1945,31 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
     /* the tab strip, LB / RB */
     const float pad = S(36);
     ImGui::SetCursorScreenPos(ImVec2(sheet.x + S(110), sheet.y + S(10)));
-    if (tabStrip(kTabs, PORT_OVERLAY_TAB_COUNT, &gTab, sheetEnd.x - sheet.x - S(110) - pad))
+    /* SETTINGS alone, unless in internet play (MULTIPLAYER > INTERNET, or a room) */
+    /* the match's options (GAME) live on ONLINE, beside the room's roster */
+    static const int kInternetTabs[] = { PORT_OVERLAY_TAB_SETTINGS, PORT_OVERLAY_TAB_ONLINE, PORT_OVERLAY_TAB_PLAYER };
+    static const int kBaseTabs[] = { PORT_OVERLAY_TAB_SETTINGS };
+    const int *const ids = s.internet ? kInternetTabs : kBaseTabs;
+    const int tabCount = s.internet ? 3 : 1;
+    const char *labels[PORT_OVERLAY_TAB_COUNT];
+    int tabAt = -1;
+    for (int i = 0; i < tabCount; i++)
+    {
+        labels[i] = kTabs[ids[i]];
+        if (ids[i] == gTab) tabAt = i;
+    }
+    if (tabAt < 0)
+    {
+        tabAt = 0;   /* SETTINGS */
+        gTab = ids[tabAt];
+        gPicking = false;
+    }
+    const bool tabChanged = tabStrip(labels, tabCount, &tabAt, sheetEnd.x - sheet.x - S(110) - pad);
+    gTab = ids[tabAt];
+    if (tabChanged)
     {
         gPicking = false;
-        if (gTab == PORT_OVERLAY_TAB_CONNECTION)
+        if (gTab == PORT_OVERLAY_TAB_ONLINE)
         {
             gWantRefresh = true;
         }
@@ -1869,7 +1998,7 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
         float x = sheetEnd.x;
         struct { ImGuiKey k; const char *t; } p[] = {
             { ImGuiKey_GamepadFaceDown, "SELECT" },
-            { ImGuiKey_GamepadFaceRight, gPicking ? "BACK" : "CLOSE" },
+            { ImGuiKey_GamepadFaceRight, (gPicking || gArenaPick || gWsetEdit || gMatchesUp) ? "BACK" : "CLOSE" },
             { ImGuiKey_GamepadL1, "TABS" },
         };
         /* right to left: measure, then draw */
@@ -1891,8 +2020,12 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
     {
         if (gPicking)
             gPicking = false;
+        else if (gArenaPick)
+            gArenaPick = false;
+        else if (gWsetEdit || gMatchesUp)
+            gWsetEdit = gMatchesUp = false;
         else
-            *keepOpen = 0;
+            *keepOpen = 0;   /* in internet play: back to MULTIPLAYER's LOCAL / INTERNET, under it */
     }
 
     oskDraw();   /* over everything, when a field opened it */

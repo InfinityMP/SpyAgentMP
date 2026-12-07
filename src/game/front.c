@@ -3289,9 +3289,10 @@ void interface_menu06_modesel(void)
     set_item_visibility_in_objinstance(walletinst[0], SW_OHMSS, 1);
     set_item_visibility_in_objinstance(walletinst[0], SW_PHOTOBOND, 1);
     set_item_visibility_in_objinstance(walletinst[0], SW_EYESONLY, 1);
-#ifdef __EMSCRIPTEN__
+#ifndef TARGET_N64
     if (portMpEntryIsOpen())
-    {   /* MULTIPLAYER's LOCAL / HOST / JOIN pages own the rows (port_mpentry.c) */
+    {   /* MULTIPLAYER's pages own the rows (port_mpentry.c): LOCAL / INTERNET on
+         * desktop, LOCAL / HOST / JOIN in the browser */
         const PortMpEntryResult r = portMpEntryInterface();
 
         tab_prev_highlight = FALSE;
@@ -3337,13 +3338,7 @@ void interface_menu06_modesel(void)
         if (joyGetButtonsPressedThisFrame(PLAYER_1, START_BUTTON|Z_TRIG|A_BUTTON))
         {
             sndPlaySfx(g_musicSfxBufferPtr, DOOR_METAL_CLOSE_SFX, 0);
-#ifndef __EMSCRIPTEN__
-            /* the overlay's CONNECTION tab: local split screen, rooms, hosting
-             * (port_overlay.h); its LOCAL comes back through portOverlayTakeMpSetup */
-            portOverlayOpen(PORT_OVERLAY_TAB_CONNECTION, -1);
-#else
-            portMpEntryOpen();   /* the browser has no overlay: LOCAL / HOST / JOIN pages */
-#endif
+            portMpEntryOpen();   /* LOCAL / INTERNET (desktop), LOCAL / HOST / JOIN (browser) */
             frontUpdateControlStickPosition();
             return;
         }
@@ -3482,9 +3477,9 @@ Gfx* constructor_menu06_modesel(Gfx* DL)
     DL = frontSetupMenuBackground(DL);
     DL = microcode_constructor(DL);
 
-#ifdef __EMSCRIPTEN__
+#ifndef TARGET_N64
     if (portMpEntryIsOpen())
-    {   /* MULTIPLAYER's LOCAL / HOST / JOIN pages (port_mpentry.c) */
+    {   /* MULTIPLAYER's pages (port_mpentry.c) */
         DL = portMpEntryDraw(DL);
         return frontDrawCursor(DL);
     }
@@ -9861,6 +9856,20 @@ static s32 portCheatOnPortTab(s32 cheat)
 }
 
 /* the overlay's SETTINGS > GAMEPLAY rows for them (port_mpoverlay.h) */
+int portMpOvArenaCount(void)
+{
+    return MP_STAGE_SELECTED_MAX;
+}
+
+int portMpOvArenaTexture(int arena)
+{
+    if (arena < 0 || arena >= MP_STAGE_SELECTED_MAX || mpstageselimages == NULL)
+    {
+        return -1;
+    }
+    return (int) mpstageselimages[multi_stage_setups[arena].photo].index;
+}
+
 int portMpOvCheatCount(void)
 {
     return PORT_CHEAT_COUNT;

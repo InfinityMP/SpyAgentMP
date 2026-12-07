@@ -51,6 +51,7 @@ typedef struct OvSnapshot
     int beholder;        /* online rooms available (beholder.dll loaded) */
     int publish;         /* HOST also lists the room online */
     int soloMission;     /* in a single-player mission: HOST / JOIN wait */
+    int internet;        /* ONLINE / GAME / PLAYER shown (portOverlayInternet) */
 } OvSnapshot;
 
 enum OvCmdType
@@ -110,6 +111,8 @@ enum OvCmdType
 #define OV_HELP_MAX   200
 #define OV_CHARS_MAX  70
 #define OV_PHOTOS     16
+#define OV_ARENAS     24                      /* the arenas' prints follow the portraits */
+#define OV_PRINTS     (OV_PHOTOS + OV_ARENAS)
 #define OV_WEAPONS_MAX 48
 #define OV_SAVED_MAX   50
 #define OV_DEVICES_MAX 9
@@ -176,7 +179,8 @@ typedef struct OvPhoto
 
 /* render thread: the model if it changed since *version (returns 1 and copies) */
 int ovModelGet(OvModel *out, int *version);
-/* render thread: ask for the portraits; 1 once they are in (photos[OV_PHOTOS]) */
+/* render thread: ask for the prints; 1 once they are in (photos[OV_PRINTS]: the
+ * portraits, then arena a at OV_PHOTOS + a) */
 int ovPhotosGet(const OvPhoto **photos);
 extern const char *const ovSetCategory[OV_SET_CATS];
 /* ov_bridge.c -> ov_model.c: a command for the menu tick */

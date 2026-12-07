@@ -28,6 +28,8 @@ int  portOverlayResult(int id) { (void) id; return -2; }
 void portOverlayDismiss(int id) { (void) id; }
 void portOverlayOpen(int tab, int page) { (void) tab; (void) page; }
 void portOverlayClose(void) {}
+void portOverlaySetInternet(int on) { (void) on; }
+int  portOverlayInternet(void) { return 0; }
 int  portOverlayOnEvent(const void *sdlEvent) { (void) sdlEvent; return 0; }
 void portOverlayRender(void *window) { (void) window; }
 void portOverlaySimTick(void) {}
