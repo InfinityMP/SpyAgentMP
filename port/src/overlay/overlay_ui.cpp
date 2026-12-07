@@ -67,6 +67,9 @@ bool gPickerFocus;
 bool gWsetEdit;               /* GAME: the custom weapon set's page is up */
 bool gMatchesUp;              /* GAME: the saved match settings' page is up */
 bool gArenaPick;              /* ONLINE: the arena picker is up */
+constexpr int LOBBY_COLS = 3;  /* ONLINE in a room: roster, the match, the chat */
+int gLobbyCol = 1;            /* the column the d-pad moves in */
+bool gLobbyCols;              /* this frame drew the room's columns (the footer says LT / RT) */
 bool gArenaFocus;             /* ...and its first frame: focus the arena in force */
 char gMatchName[24];
 char gWsetName[32];
@@ -763,14 +766,38 @@ void lobbyLayout(const OvSnapshot &s, ImVec2 at, float w, float h)
     const float rightX = at.x + leftW + gap;
     const float rightW = at.x + w - rightX;
     ImDrawList *dl = ImGui::GetWindowDrawList();
+    const float chatY = at.y + topH + S(14);
+
+    /* the columns: LT / RT (Z / C) move between them, a click picks one; the d-pad stays inside */
+    bool switched = false;
+    if (!ImGui::IsAnyItemActive() && !capturing() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+    {
+        if (ImGui::IsKeyPressed(ImGuiKey_GamepadL2, false) || ImGui::IsKeyPressed(ImGuiKey_Z, false))
+            gLobbyCol = (gLobbyCol + LOBBY_COLS - 1) % LOBBY_COLS, switched = true;
+        else if (ImGui::IsKeyPressed(ImGuiKey_GamepadR2, false) || ImGui::IsKeyPressed(ImGuiKey_C, false))
+            gLobbyCol = (gLobbyCol + 1) % LOBBY_COLS, switched = true;
+    }
+    const ImVec2 colMin[LOBBY_COLS] = { at, ImVec2(rightX, at.y), ImVec2(at.x, chatY) };
+    const ImVec2 colMax[LOBBY_COLS] = { ImVec2(at.x + leftW, at.y + topH), ImVec2(rightX + rightW, at.y + topH), ImVec2(at.x + w, at.y + h) };
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        for (int c = 0; c < LOBBY_COLS; c++)
+            if (ImGui::IsMouseHoveringRect(colMin[c], colMax[c], false))
+                gLobbyCol = c;
+    {   /* the column in hand: a red bar on its left edge */
+        const ImVec2 a = colMin[gLobbyCol];
+        dl->AddRectFilled(ImVec2(a.x - S(14), a.y), ImVec2(a.x - S(10), colMax[gLobbyCol].y), STAMP);
+    }
 
     ImGui::SetCursorScreenPos(at);
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, gLobbyCol != 0);
     ImGui::BeginChild("roster", ImVec2(leftW, topH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
     rosterPanel(s, leftW - S(8));
     ImGui::EndChild();
+    ImGui::PopItemFlag();
     dl->AddLine(ImVec2(rightX - gap * 0.5f, at.y), ImVec2(rightX - gap * 0.5f, at.y + topH), IM_COL32(38, 32, 22, 50), S(2));
 
     ImGui::SetCursorScreenPos(ImVec2(rightX, at.y));
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, gLobbyCol != 1);
     ImGui::BeginChild("match", ImVec2(rightW, topH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
     {
         const ImVec2 top = ImGui::GetCursorPos();
@@ -787,13 +814,22 @@ void lobbyLayout(const OvSnapshot &s, ImVec2 at, float w, float h)
     gameRows(PORT_MPOV_SEC_MATCH, PORT_MPOV_SEC_CHEATS, ImGui::GetContentRegionAvail().x - S(14));
     ImGui::EndChild();
     ImGui::EndChild();
+    ImGui::PopItemFlag();
 
-    const float chatY = at.y + topH + S(14);
     dl->AddLine(ImVec2(at.x, chatY - S(7)), ImVec2(at.x + w, chatY - S(7)), IM_COL32(38, 32, 22, 50), S(2));
     ImGui::SetCursorScreenPos(ImVec2(at.x, chatY));
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, gLobbyCol != 2);
     ImGui::BeginChild("chat", ImVec2(w, at.y + h - chatY), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
     commsPanel(s, w - S(8), at.y + h - chatY);
     ImGui::EndChild();
+    ImGui::PopItemFlag();
+
+    if (switched)
+    {   /* the cursor goes to the new column's first item */
+        ImGui::NavInitWindow(ImGui::GetCurrentWindow(), true);
+        ImGui::SetNavCursorVisible(true);
+    }
+    gLobbyCols = true;
 }
 void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
 {
@@ -1961,7 +1997,8 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
     paperClip(dl, ImVec2(sheet.x + S(40), sheet.y - S(18)), S(70));
     {
         /* on the folder's cover, under the sheet's foot: never over a row */
-        const ImVec2 c((sheet.x + sheetEnd.x) * 0.5f, end.y - S(28));
+        /* the room's footer runs long ([LT][RT] COLUMNS): the stamp steps left of it (last frame's say) */
+        const ImVec2 c(sheet.x + (sheetEnd.x - sheet.x) * (gLobbyCols ? 0.36f : 0.5f), end.y - S(28));
         const ImU32 col = IM_COL32(176, 30, 30, 70);
         stampText(dl, fontUi, S(26), c, col, -0.10f, "FOR YOUR EYES ONLY");
         rotatedRect(dl, c, ImVec2(S(150), S(24)), -0.10f, col, S(3));
@@ -2004,6 +2041,7 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
     const float w = sheetEnd.x - pad - at.x;
     const float h = sheetEnd.y - S(24) - at.y;
     ImGui::PushID(gTab);
+    gLobbyCols = false;
     switch (gTab)
     {
         case PORT_OVERLAY_TAB_GAME: gameTab(s, at, w, h); break;
@@ -2033,6 +2071,15 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
             const float pw = prompt(ImGui::GetForegroundDrawList(), ImVec2(-10000, -10000), p[i].k, p[i].t, gh);
             x -= pw + S(26);
             prompt(dl, ImVec2(x, y), p[i].k, p[i].t, gh);
+        }
+        if (gLobbyCols)
+        {   /* the room's columns: [LT][RT] COLUMNS */
+            const float rw = prompt(ImGui::GetForegroundDrawList(), ImVec2(-10000, -10000), ImGuiKey_GamepadR2, "COLUMNS", gh);
+            x -= rw + S(26);
+            prompt(dl, ImVec2(x, y), ImGuiKey_GamepadR2, "COLUMNS", gh);
+            const float lw = prompt(ImGui::GetForegroundDrawList(), ImVec2(-10000, -10000), ImGuiKey_GamepadL2, nullptr, gh);
+            x -= lw + S(6);
+            prompt(dl, ImVec2(x, y), ImGuiKey_GamepadL2, nullptr, gh);
         }
 
     }

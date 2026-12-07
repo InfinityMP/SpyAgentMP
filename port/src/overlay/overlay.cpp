@@ -705,7 +705,7 @@ extern "C" void portOverlayRender(void *window)
     if (capture)
     {
         {   /* tests: GE_OVERLAY_NAV="ddrda..." presses the d-pad (u d l r), A (a), B (b),
-         * LB / RB ([ ]), one every 10 frames once the overlay is up */
+         * LB / RB ([ ]), LT / RT (< >), one every 10 frames once the overlay is up */
         static const char *nav = SDL_getenv("GE_OVERLAY_NAV");
         static int frame;
         static ImGuiKey up = ImGuiKey_None;   /* the last press, let go first */
@@ -727,6 +727,8 @@ extern "C" void portOverlayRender(void *window)
                 case 'b': k = ImGuiKey_GamepadFaceRight; break;
                 case '[': k = ImGuiKey_GamepadL1; break;
                 case ']': k = ImGuiKey_GamepadR1; break;
+                case '<': k = ImGuiKey_GamepadL2; break;
+                case '>': k = ImGuiKey_GamepadR2; break;
                 default: break;
             }
             nav++;
