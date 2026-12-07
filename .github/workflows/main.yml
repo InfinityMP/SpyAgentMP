@@ -171,6 +171,22 @@ jobs:
           echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$' \
             || { echo "::error::release tags are vX.Y.Z or vX.Y.Z-rcN, not ${GITHUB_REF_NAME}"; exit 1; }
 
+      # The release notes are the tag's own CHANGELOG.md section ("## GoldeneyeMP vX.Y.Z",
+      # up to the next "## "): every release says what changed, or there is no release.
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v h="## GoldeneyeMP ${GITHUB_REF_NAME}" '
+            $0 == h { on = 1; next }
+            on && /^## / { exit }
+            on { print }
+          ' CHANGELOG.md | sed -e '/./,$!d' > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "::error::CHANGELOG.md has no \"## GoldeneyeMP ${GITHUB_REF_NAME}\" section: write what changed first"
+            exit 1
+          fi
+          printf '\nFind players on the **[GoldeneyeMP Discord](https://discord.gg/RSKcUhEQvj)**.\n' >> release-notes.md
+          cat release-notes.md
+
       - name: Get the Windows build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -205,4 +221,4 @@ jobs:
           pre=""
           case "${GITHUB_REF_NAME}" in *-rc*) pre="--prerelease" ;; esac
           gh release create "${GITHUB_REF_NAME}" GoldeneyeMP-windows-x86.zip \
-            --title "GoldeneyeMP ${GITHUB_REF_NAME}" --generate-notes --verify-tag $pre
+            --title "GoldeneyeMP ${GITHUB_REF_NAME}" --notes-file release-notes.md --verify-tag $pre
