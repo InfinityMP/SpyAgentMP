@@ -147,8 +147,12 @@ endif()
 
 # Game logic: everything in src/game.
 file(GLOB GAME_SRC CONFIGURE_DEPENDS src/game/*.c)
-# the profiler's graph (real time, not the simulation): outside the rollback markers
-list(REMOVE_ITEM GAME_SRC ${CMAKE_SOURCE_DIR}/src/game/speedgraphrenderer.c)
+# Outside the rollback markers: the profiler's graph (real time, not the
+# simulation) and the decompressors (scratch, set afresh by every decode)
+set(GAME_MACHINE_SRC ${CMAKE_SOURCE_DIR}/src/game/speedgraphrenderer.c
+                     ${CMAKE_SOURCE_DIR}/src/game/zlib.c
+                     ${CMAKE_SOURCE_DIR}/src/game/decompress.c)
+list(REMOVE_ITEM GAME_SRC ${GAME_MACHINE_SRC})
 
 # Engine layer: the src/*.c files the N64 build compiles, minus N64-only
 # machinery the port deletes (boot chain, TLB pager, rmon, usb, crash handler).
@@ -159,9 +163,9 @@ set(ENGINE_EXCLUDE boot tlb_manage tlb_hardwire rmon usb debug crash motor)
 # The machine around the game - threads, scheduler, main loop, framebuffer,
 # stacks, audio - is linked after the game-state end marker: a rollback must
 # never put these back (port/src/rollback/gamestate.c).
-set(ENGINE_MACHINE audi boss cfb init music pi ramrom sched snd speed_graph stacks vi)
+set(ENGINE_MACHINE audi boss cfb init joy music pi ramrom sched snd speed_graph stacks vi)
 set(ENGINE_SRC)
-set(MACHINE_SRC ${CMAKE_SOURCE_DIR}/src/game/speedgraphrenderer.c)
+set(MACHINE_SRC ${GAME_MACHINE_SRC})
 foreach(f ${ENGINE_SRC_ALL})
     get_filename_component(base ${f} NAME_WE)
     if(base IN_LIST ENGINE_EXCLUDE)
@@ -390,7 +394,7 @@ list(REMOVE_ITEM PORT_SRC ${PORT_SIM_SRC})
 file(GLOB PORT_NET_SRC CONFIGURE_DEPENDS port/src/net/*.c)
 list(APPEND PORT_SRC ${PORT_NET_SRC})
 # Rollback: the simulation's snapshots (gs_begin.c / gs_end.c are linked as markers, apart)
-list(APPEND PORT_SRC port/src/rollback/gamestate.c port/src/rollback/rbtest.c)
+list(APPEND PORT_SRC port/src/rollback/gamestate.c port/src/rollback/rollback.c port/src/rollback/rbtest.c)
 
 # GE_HEADLESS: no SDL at all (null renderer, silent audio), for the Linux -m32
 # ASan build where no 32-bit SDL exists. GE_SANITIZE adds ASan+UBSan (Linux gcc
@@ -554,9 +558,10 @@ endif()
 # section's input order, so their .data and .bss form one block each, the
 # simulation state a rollback saves and restores (port/src/rollback/gamestate.c).
 # The audio synthesiser (AUDIO_SRC) and the port stay outside.
-add_executable(ge port/src/rollback/gs_begin.c ${GAME_SRC} ${ENGINE_SRC} ${GU_SRC} ${PORT_SIM_SRC} port/src/rollback/gs_end.c
+add_executable(ge port/src/rollback/gs_begin.c ${GAME_SRC} ${ENGINE_SRC} ${GU_SRC} ${PORT_SIM_SRC}
+               ${ASSET_LOOSE_SRC} port/src/rollback/gs_end.c
                ${MACHINE_SRC} ${AUDIO_SRC} ${PORT_SRC}
-               ${ASSET_LOOSE_SRC} ${ASSET_OBJS} ${FAST3D_SRC} ${OVERLAY_SRC})
+               ${ASSET_OBJS} ${FAST3D_SRC} ${OVERLAY_SRC})
 target_include_directories(ge PRIVATE ${CMAKE_SOURCE_DIR}/port/imgui)
 # The executable is named GEMP, but the CMake target stays `ge` so build
 # scripts keep working, and ge_direct.log/Profiles keep their names.

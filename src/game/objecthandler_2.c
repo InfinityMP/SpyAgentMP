@@ -71,6 +71,14 @@ static Gfx *portConvertModelGdl(Gfx *src, struct texpool *pool)
 static struct texpool s_ModelPool;
 static u8 *s_ModelArena;
 
+/* port/src/rollback/gamestate.c: a persistent cache - the display lists keep
+ * pointing into its arena - so a rollback must never rewind it */
+void portModelTexPoolHoles(void (*hole)(void *p, u32 n))
+{
+    hole(&s_ModelPool, sizeof(s_ModelPool));
+    hole(&s_ModelArena, sizeof(s_ModelArena));
+}
+
 struct texpool *portModelTexPool(void)
 {
     if (s_ModelArena == NULL)

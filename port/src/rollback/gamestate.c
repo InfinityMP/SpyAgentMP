@@ -32,12 +32,19 @@ extern s32 g_GfxRequestedDisplayList;
 extern u32 copy_of_osgetcount_value_0, copy_of_osgetcount_value_1;
 extern unsigned int g_portHudSlideLastFrame;
 
-/* joy.c: ring 0 is the live pad, polled whatever the match does; an online
- * match reads ring 1, which the netcode fills (net_game.c CONTDATA_PLAYBACK) */
-extern void *portJoyLiveRing(u32 *size);
+/* joy.c, linked outside: the playback ring an online match reads its input
+ * from (the netcode fills it) */
+extern void *portJoySimRing(u32 *size);
+
+/* holes the game's own files list (objecthandler_2.c, rsp.c, gun.c, image_bank.c, frametiming.c) */
+extern void portModelTexPoolHoles(void (*hole)(void *p, u32 n));
+extern void portRspHoles(void (*hole)(void *p, u32 n));
+extern void portGunSoundHoles(void (*hole)(void *p, u32 n));
+extern void portImageBankHoles(void (*hole)(void *p, u32 n));
+extern void portFrameTimingHoles(void (*hole)(void *p, u32 n));
 
 #define GS_MAX_SEGS  32
-#define GS_MAX_HOLES 12
+#define GS_MAX_HOLES 24
 
 typedef struct GsSeg
 {
@@ -76,11 +83,11 @@ static void findHoles(void)
     addHole(&copy_of_osgetcount_value_0, sizeof(copy_of_osgetcount_value_0));
     addHole(&copy_of_osgetcount_value_1, sizeof(copy_of_osgetcount_value_1));
     addHole(&g_portHudSlideLastFrame, sizeof(g_portHudSlideLastFrame));
-    {
-        u32 n;
-        void *ring = portJoyLiveRing(&n);
-        addHole(ring, n);
-    }
+    portModelTexPoolHoles(addHole);
+    portRspHoles(addHole);
+    portGunSoundHoles(addHole);
+    portImageBankHoles(addHole);
+    portFrameTimingHoles(addHole);
     if (g_GfxBuffers[0] != NULL && g_GfxBuffers[2] > g_GfxBuffers[0])
     {
         addHole(g_GfxBuffers[0], (u32) (g_GfxBuffers[2] - g_GfxBuffers[0]));
@@ -131,6 +138,11 @@ static void buildSegments(GsHeader *h)
     h->count = 0;
     addRange(h, (u8 *) &gsDataBegin, (u32) ((u8 *) &gsDataEnd - (u8 *) &gsDataBegin));
     addRange(h, (u8 *) &gsBssBegin, (u32) ((u8 *) &gsBssEnd - (u8 *) &gsBssBegin));
+    {
+        u32 n;
+        u8 *ring = (u8 *) portJoySimRing(&n);
+        addRange(h, ring, n);
+    }
     for (pool = MEMPOOL_MF; pool < MEMPOOL_COUNT; pool++)
     {
         const MemoryPool *mp = &g_mempPools[pool];
@@ -213,7 +225,7 @@ s32 gsRestore(const GsSnapshot *snap)
     return 1;
 }
 
-void gsDiff(const GsSnapshot *a, const GsSnapshot *b, s32 max)
+u32 gsDiff(const GsSnapshot *a, const GsSnapshot *b, s32 max, s32 (*same)(u32 wa, u32 wb))
 {
     const GsHeader *ha = (const GsHeader *) a->buf;
     const GsHeader *hb = (const GsHeader *) b->buf;
@@ -223,7 +235,7 @@ void gsDiff(const GsSnapshot *a, const GsSnapshot *b, s32 max)
     if (a->buf == NULL || b->buf == NULL || ha->count != hb->count)
     {
         printf("ge: gsdiff: different layouts\n");
-        return;
+        return 0xffffffffu;
     }
     pa = a->buf + sizeof(GsHeader);
     pb = b->buf + sizeof(GsHeader);
@@ -238,6 +250,21 @@ void gsDiff(const GsSnapshot *a, const GsSnapshot *b, s32 max)
         }
         while (k < n)
         {
+            if (pa[k] != pb[k] && same != NULL)
+            {   /* the aligned word holding this byte, if it is whole in the segment */
+                const u32 ofs = (u32) (((uintptr_t) (ha->seg[i].p + k)) & 3u);
+                if (k >= ofs && k - ofs + 4 <= n)
+                {
+                    u32 wa, wb;
+                    memcpy(&wa, pa + k - ofs, 4);
+                    memcpy(&wb, pb + k - ofs, 4);
+                    if (same(wa, wb))
+                    {
+                        k = k - ofs + 4;
+                        continue;
+                    }
+                }
+            }
             if (pa[k] != pb[k])
             {
                 u32 start = k;
@@ -261,6 +288,7 @@ void gsDiff(const GsSnapshot *a, const GsSnapshot *b, s32 max)
         pb += hb->seg[i].n;
     }
     printf("ge: gsdiff: %u differing ranges, %u bytes\n", shown, total);
+    return total;
 }
 
 void gsFree(GsSnapshot *snap)

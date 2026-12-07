@@ -18,6 +18,17 @@ void texLoadFromDisplayList(int, int);
 u8* img_curpos;
 //8008D0A4
 u32 img_curdatatable;
+
+#ifndef TARGET_N64
+/* port/src/rollback/gamestate.c: the image decoder's cursors, scratch that
+ * every decode sets afresh (a decode into a cache a rollback keeps happens in
+ * one run and not the other) */
+void portImageBankHoles(void (*hole)(void *p, u32 n))
+{
+    hole(&img_curdatatable, sizeof(img_curdatatable));
+    hole(&img_curpos, sizeof(img_curpos));
+}
+#endif
 //8008D0A8
 s32 img_bitcount;
 //8008D0AC

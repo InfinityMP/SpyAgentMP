@@ -113,6 +113,13 @@ s32 portTickCadence = 1;
 s32 g_PortStatFps = 0;
 s32 g_PortStatTps = 0;
 
+/* port/src/rollback/gamestate.c: measured in real time, not simulated */
+void portFrameTimingHoles(void (*hole)(void *p, u32 n))
+{
+    hole(&g_PortStatFps, sizeof(g_PortStatFps));
+    hole(&g_PortStatTps, sizeof(g_PortStatTps));
+}
+
 /* Counts of real time credited to the field accumulator but not yet worth a
  * whole field. THE carry - see waitForNextFrame. */
 static u32 portTickFieldAccum = 0;

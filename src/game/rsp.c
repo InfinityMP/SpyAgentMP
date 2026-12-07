@@ -203,6 +203,15 @@ struct GfxInfo_s g_gfxTaskSettings[2] =
  */
 struct GfxInfo_s *g_gfxTaskSettingsList = &g_gfxTaskSettings[0];
 
+#ifndef TARGET_N64
+/* port/src/rollback/gamestate.c: the frames' gfx tasks, presentation only */
+void portRspHoles(void (*hole)(void *p, u32 n))
+{
+    hole(g_gfxTaskSettings, sizeof(g_gfxTaskSettings));
+    hole(&g_gfxTaskSettingsList, sizeof(g_gfxTaskSettingsList));
+}
+#endif
+
 extern long long int rspbootTextStart[];
 extern long long int rspbootTextEnd[];
 extern long long int gsp3DTextStart[];

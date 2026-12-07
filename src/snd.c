@@ -368,6 +368,12 @@ void sndNewPlayerInit(ALSeqpSfxConfig *sfxSeqpConfig)
     g_sndPlayerPtr->frameTime = AL_USEC_PER_FRAME_30FPS;
     sState = alHeapAlloc(sfxSeqpConfig->heap, 1, sfxSeqpConfig->maybeSndStateCount * sizeof(struct ALSoundState_s));
     g_sndPlayerPtr->sndState = sState;
+#ifndef TARGET_N64
+    {   /* port/src/rollback: the block every sound handle points into */
+        extern void portSndStateBlock(void *p, u32 n);
+        portSndStateBlock(sState, sfxSeqpConfig->maybeSndStateCount * sizeof(struct ALSoundState_s));
+    }
+#endif
 
     /*
      * init the event queue

@@ -145,6 +145,83 @@ typedef union {
 // forward declarations
 void bossMainloop(void);
 
+#ifndef TARGET_N64
+/**
+ * Rollback (port/src/rollback): one whole tick of the simulation with nothing
+ * shown, after a restore put the state back in the past. The same steps
+ * bossMainloop takes for a tick, in the same order - input, lvlTick, every
+ * player's view, the render pass (some of the game's state is kept up to date
+ * there), the heap's defrag pass - then the next tick's clock step. The display
+ * list it builds is dropped. It is built in scratch buffers of the same size,
+ * swapped in for the active half of dyn.c's pair, so the frame being built and
+ * the one on screen are untouched; what the game keeps pointing at (the views'
+ * matrices) stays readable there until the next re-run.
+ */
+static u8 *sSimScratch;
+static u32 sSimScratchSize;
+
+/* where re-runs build their display lists (rbtest.c tells its pointers apart) */
+void portBossSimScratch(u8 **p, u32 *n)
+{
+    *p = sSimScratch;
+    *n = sSimScratchSize;
+}
+
+void portBossSimTick(void)
+{
+    extern u8 *g_GfxMemPos;     /* dyn.c */
+    extern u8 *g_GfxBuffers[3];
+    extern u8 *g_VtxBuffers[3];
+    extern u8 g_GfxActiveBufferIndex;
+    extern s32 g_StageNum;      /* below */
+    const s32 a = g_GfxActiveBufferIndex;
+    u8 *const saved[5] = { g_GfxMemPos, g_GfxBuffers[a], g_GfxBuffers[a + 1], g_VtxBuffers[a], g_VtxBuffers[a + 1] };
+    const u32 gfxSize = (u32) (g_GfxBuffers[a + 1] - g_GfxBuffers[a]);
+    const u32 vtxSize = (u32) (g_VtxBuffers[a + 1] - g_VtxBuffers[a]);
+    Gfx *gdl;
+    s32 i;
+
+    if (sSimScratchSize < gfxSize + vtxSize)
+    {
+        free(sSimScratch);
+        sSimScratch = (u8 *) malloc(gfxSize + vtxSize);
+        sSimScratchSize = (sSimScratch != NULL) ? gfxSize + vtxSize : 0;
+    }
+    if (sSimScratch != NULL)
+    {
+        g_GfxBuffers[a] = sSimScratch;
+        g_GfxBuffers[a + 1] = sSimScratch + gfxSize;
+        g_VtxBuffers[a] = sSimScratch + gfxSize;
+        g_VtxBuffers[a + 1] = sSimScratch + gfxSize + vtxSize;
+        g_GfxMemPos = g_VtxBuffers[a];
+    }
+    gdl = dynGetMasterDisplayList();
+
+    joyConsumeSamplesWrapper();
+    lvlTick();
+    shuffle_player_ids();
+    if (g_StageNum != LEVELID_TITLE)
+    {
+        for (i = 0; i < getPlayerCount(); i++)
+        {
+            set_cur_player(get_nth_player_from_shuffled(i));
+            viSetViewSize(g_CurrentPlayer->viewx, g_CurrentPlayer->viewy);
+            viSetViewPosition(g_CurrentPlayer->viewleft, g_CurrentPlayer->viewtop);
+            lvlViewMoveTick();
+        }
+    }
+    gdl = lvlRender(gdl);
+    (void) gdl;
+    g_GfxMemPos = saved[0];
+    g_GfxBuffers[a] = saved[1];
+    g_GfxBuffers[a + 1] = saved[2];
+    g_VtxBuffers[a] = saved[3];
+    g_VtxBuffers[a + 1] = saved[4];
+    memaSingleDefragPass();
+    waitForNextFrame();
+}
+#endif
+
 /* data */
 u32 g_BossDebugNoticeEntry = 0;
 s32 g_DebugAndUpdateStageFlag = FALSE;

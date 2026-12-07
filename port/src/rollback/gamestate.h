@@ -33,8 +33,11 @@ void gsFree(GsSnapshot *snap);
 u64  gsHash(void);
 
 /** Log where two snapshots of the same layout differ (address, length), up to
- *  max ranges: what a replay failed to reproduce. */
-void gsDiff(const GsSnapshot *a, const GsSnapshot *b, s32 max);
+ *  max ranges: what a replay failed to reproduce. A 4-byte word that differs
+ *  is let pass when same(word in a, word in b) says the two mean the same (a
+ *  pointer into one frame's display list or another's). Returns the bytes
+ *  that differ. */
+u32  gsDiff(const GsSnapshot *a, const GsSnapshot *b, s32 max, s32 (*same)(u32 wa, u32 wb));
 
 /** Bytes a snapshot takes right now. */
 u32  gsSize(void);

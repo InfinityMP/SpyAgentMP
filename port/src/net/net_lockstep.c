@@ -313,6 +313,8 @@ static void sendLocalFrames(s32 newest)
     netCoreSend(0, NET_CH_UNRELIABLE, &w);
 }
 
+extern s32 portRollbackResimulating(void);   /* port/src/rollback/rollback.c */
+
 s32 netLockstepPlayback(void *samples, s32 lastSample)
 {
     const s32 T = s.tick;
@@ -341,7 +343,10 @@ s32 netLockstepPlayback(void *samples, s32 lastSample)
                 s.localNewest = lt;
             }
         }
-        sendLocalFrames(s.localNewest);
+        if (!portRollbackResimulating())
+        {   /* a re-run sends nothing: its frames went out the first time */
+            sendLocalFrames(s.localNewest);
+        }
     }
 
     /* admission guaranteed tick T is complete; anything still missing was given up on */

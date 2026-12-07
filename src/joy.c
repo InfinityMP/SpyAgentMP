@@ -72,13 +72,15 @@ s32 g_ContDebugData = 0;
 struct contdata *g_ContDataPtr = &g_ContData[CONTDATA_REGULAR];
 
 #ifndef TARGET_N64
-/* port/src/rollback/gamestate.c: the live pad's ring, polled whatever the
- * match does - a rollback leaves it alone (an online match reads the
- * playback ring, which the netcode fills) */
-void *portJoyLiveRing(u32 *size)
+/* port/src/rollback/gamestate.c: joy.c is the pad's machinery (message
+ * queues, the polling thread's counters, the live pad's ring) and links
+ * outside the simulation; the one part of it the game reads in an online
+ * match is the playback ring the netcode fills, which a snapshot takes - its
+ * last samples are what "pressed this tick" compares against. */
+void *portJoySimRing(u32 *size)
 {
-    *size = sizeof(g_ContData[CONTDATA_REGULAR]);
-    return &g_ContData[CONTDATA_REGULAR];
+    *size = sizeof(g_ContData[CONTDATA_PLAYBACK]);
+    return &g_ContData[CONTDATA_PLAYBACK];
 }
 #endif
 s32 g_ContBusy = 0;

@@ -55,6 +55,15 @@ ALSoundState *g_CasingSfxState;
 ALSoundState* g_UnusedSfxState; // Unused, type assumed from surrounding variables.
 ALSoundState* g_ImpactSfxStates[NUM_IMPACT_SFX_STATES];
 
+#ifndef TARGET_N64
+/* port/src/rollback/gamestate.c: handles on sounds playing now (snd.c, outside
+ * the simulation); a rollback keeps them pointing at what really plays */
+void portGunSoundHoles(void (*hole)(void *p, u32 n))
+{
+    hole(g_ImpactSfxStates, sizeof(g_ImpactSfxStates));
+}
+#endif
+
 CasingRecord g_Casings[20];
 s32 dword_CODE_bss_80076A48; // Unused
 
