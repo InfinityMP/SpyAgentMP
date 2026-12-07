@@ -1166,6 +1166,16 @@ ALSoundState *_sndPlaySfx(struct ALBankAlt_s *soundBank, s16 soundIndex, ALSound
 ALSoundState *sndPlaySfx(struct ALBankAlt_s *soundBank, s16 soundIndex, ALSoundState *pendingState)
 #endif
 {
+#ifndef TARGET_N64
+    {   /* rollback: a tick run again was heard the first time - start nothing
+         * (NULL is what the console returns with no voice free) */
+        extern s32 portRollbackResimulating(void);
+        if (portRollbackResimulating())
+        {
+            return NULL;
+        }
+    }
+#endif
     // declarations
 
     // declaration order doesn't seem to matter for these.

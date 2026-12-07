@@ -1,5 +1,7 @@
 /**
- * rollback.h - re-running ticks the screen never shows.
+ * rollback.h - putting wrong guesses right (net_lockstep.c guesses late
+ * frames; rollback.c restores the state from before the first guess and runs
+ * the ticks again).
  *
  * After gsRestore puts the simulation back at the start of an earlier tick,
  * rbResimulate runs it forward, inside one frame, to where it was: each tick

@@ -27,6 +27,10 @@
 #define MATCH_INPUT_DELAY_MS 55
 #define MATCH_INPUT_DELAY_MIN 2
 #define MATCH_INPUT_DELAY_MAX 30
+/* With rollback (net_lockstep.c) a late frame is guessed, not waited for, so
+ * the delay only has to hide the usual few ms of jitter: 2 ticks (33 ms) of
+ * input lag for everyone, whatever the round trips. */
+#define MATCH_ROLLBACK_DELAY 2
 
 extern OSTime osGetTime(void);
 
@@ -56,6 +60,13 @@ static s32 inputDelay(void)
     if (v > 0 && v < 60)
     {
         return v;
+    }
+    {
+        const char *rb = getenv("GE_ROLLBACK");
+        if (rb == NULL || rb[0] != '0')
+        {
+            return MATCH_ROLLBACK_DELAY;
+        }
     }
     for (slot = 0; slot < NET_MAX_PLAYERS; slot++)
     {
@@ -95,12 +106,15 @@ static s32 inputDelay(void)
 
 static void onTick(s32 tick)
 {
+    extern s32 portRollbackResimulating(void);
+
     netDesyncOnTick(tick);
-    if (tick > 0 && (tick % 600) == 0)
+    if (tick > 0 && (tick % 600) == 0 && !portRollbackResimulating())
     {   /* every 10 s: the health of the match */
         const NetLockstepStats st = netLockstepStats();
-        netLog("match tick %d | stalls %d | desyncs %d | dropped %d", (int) tick, (int) st.stalls,
-               (int) netDesyncCount(), (int) st.dropped);
+        netLog("match tick %d | stalls %d | desyncs %d | dropped %d | guessed %d, rollbacks %d (%d ticks again, deepest %d)",
+               (int) tick, (int) st.stalls, (int) netDesyncCount(), (int) st.dropped, (int) st.predicted,
+               (int) st.rollbacks, (int) st.rolledTicks, (int) st.deepest);
     }
 }
 
@@ -200,6 +214,7 @@ void netMatchStageBegin(s32 stage)
     cfg.hooks.slotOfPeer = netSessionSlotOfPeer;
     cfg.hooks.peerInSlot = netSessionPeerInSlot;
     cfg.hooks.onTick = onTick;
+    cfg.hooks.onFinal = netDesyncOnFinal;
     if (cfg.localSlot < 0 || cfg.localSlot >= cfg.players)
     {
         netSessionSetStatus("no player slot for this machine - match not started");

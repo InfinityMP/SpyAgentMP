@@ -17,6 +17,7 @@
 typedef struct HashSlot
 {
     s32 tick;         /* -1 = empty */
+    s32 sent;         /* final and sent; until then a rollback may note it again */
     u32 hash;
     s32 nparts;
     u32 parts[NET_GAME_MAX_PARTS];
@@ -102,18 +103,30 @@ s32 netDesyncCount(void)
 void netDesyncOnTick(s32 tick)
 {
     const s32 k = slotIndex(tick);
-    u8 buf[16 + 4 * NET_GAME_MAX_PARTS];
-    NetWriter w;
-    s32 p, i;
 
     if (!s.active || tick <= 0 || (tick % NET_DESYNC_EVERY) != 0)
     {
         return;
     }
+    if (s.mine[k].tick == tick && s.mine[k].sent)
+    {
+        return;   /* final already: a re-run cannot change it */
+    }
     s.mine[k].tick = tick;
+    s.mine[k].sent = 0;
     s.mine[k].nparts = netGameFingerprintParts(s.players, s.mine[k].parts);
     s.mine[k].hash = netGameFingerprint(s.players);
+}
 
+/* send a noted fingerprint and compare it with any that came first */
+static void sendMine(s32 k)
+{
+    const s32 tick = s.mine[k].tick;
+    u8 buf[16 + 4 * NET_GAME_MAX_PARTS];
+    NetWriter w;
+    s32 p, i;
+
+    s.mine[k].sent = 1;
     netWriterInit(&w, buf, sizeof(buf));
     netWriteU8(&w, NET_MSG_STATE_HASH);
     netWriteU32(&w, s.matchId);
@@ -131,6 +144,23 @@ void netDesyncOnTick(s32 tick)
         if (p != s.localSlot && s.theirs[p][k].tick == tick)
         {
             compare(p, tick, &s.mine[k], &s.theirs[p][k]);
+        }
+    }
+}
+
+void netDesyncOnFinal(s32 tick)
+{
+    s32 k;
+
+    if (!s.active)
+    {
+        return;
+    }
+    for (k = 0; k < DS_SLOTS; k++)
+    {
+        if (s.mine[k].tick > 0 && !s.mine[k].sent && s.mine[k].tick <= tick)
+        {
+            sendMine(k);
         }
     }
 }
@@ -160,7 +190,7 @@ void netDesyncOnMessage(s32 fromPeer, NetReader *r)
     {
         return;
     }
-    if (s.mine[k].tick == tick)
+    if (s.mine[k].tick == tick && s.mine[k].sent)
     {
         compare(slot, tick, &s.mine[k], &in);
     }

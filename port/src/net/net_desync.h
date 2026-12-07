@@ -18,7 +18,10 @@ void netDesyncBegin(u32 matchId, s32 players, s32 localSlot);
 void netDesyncEnd(void);
 
 /** Once per tick, before it runs (the state is the result of ticks < tick). */
+/** Every time a tick runs (again after a rollback): note its fingerprint. */
 void netDesyncOnTick(s32 tick);
+/** The state at the start of every tick up to here is final: send what was noted. */
+void netDesyncOnFinal(s32 tick);
 
 /** NET_MSG_STATE_HASH */
 void netDesyncOnMessage(s32 fromPeer, NetReader *r);

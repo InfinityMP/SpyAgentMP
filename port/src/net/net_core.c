@@ -3,8 +3,10 @@
  */
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "net_core.h"
+#include "net_queue.h"
 #include "net_desync.h"
 #include "net_lockstep.h"
 #include "net_match.h"
@@ -104,6 +106,32 @@ static void dispatch(s32 from, const u8 *data, s32 len)
     }
 }
 
+/* GE_NETLAG=<ms>: testing. Every match message (input frames, resends,
+ * fingerprints) is held that long after it arrives, so two copies on one
+ * machine play as if far apart; lobby traffic goes through at once. */
+static s32 netLagMs(void)
+{
+    static s32 ms = -1;
+    if (ms < 0)
+    {
+        const char *e = getenv("GE_NETLAG");
+        ms = (e != NULL && atoi(e) > 0) ? atoi(e) : 0;
+        if (ms > 0)
+        {
+            netLog("GE_NETLAG: holding every match message %d ms (testing)", (int) ms);
+        }
+    }
+    return ms;
+}
+
+static NetMessageQueue sLagged;
+
+static s32 isMatchTraffic(u8 type)
+{
+    return type == NET_MSG_FRAMES || type == NET_MSG_FRAMES_RESEND || type == NET_MSG_FRAMES_NACK
+        || type == NET_MSG_STATE_HASH;
+}
+
 void netCoreTick(void)
 {
     static u8 message[CORE_MESSAGE_MAX];
@@ -132,8 +160,26 @@ void netCoreTick(void)
         }
         if (n > 0)
         {
-            dispatch(from, message, n);
+            if (netLagMs() > 0 && isMatchTraffic(message[0]))
+            {
+                netMessageQueuePush(&sLagged, from, ch, message, n, netCoreNowMs() + (f64) netLagMs());
+            }
+            else
+            {
+                dispatch(from, message, n);
+            }
         }
+    }
+    for (guard = 0; guard < CORE_MAX_MESSAGES_PER_TICK; guard++)
+    {
+        s32 from = 0;
+        NetChannel ch = NET_CH_RELIABLE;
+        const s32 n = netMessageQueuePop(&sLagged, netCoreNowMs(), &from, &ch, message, sizeof(message));
+        if (n <= 0)
+        {
+            break;
+        }
+        dispatch(from, message, n);
     }
 }
 

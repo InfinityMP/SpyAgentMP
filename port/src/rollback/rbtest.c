@@ -54,8 +54,9 @@ static struct
     GsSnapshot atEnd;   /* the state at T + K the first time */
 } s = { -2 };
 
-/* boss.c: every frame, before the game consumes this tick's input */
-void portRollbackFrameStart(void)
+/* rollback.c, every frame start: 1 while the test is on (the rollback itself
+ * then stays out of the way) */
+s32 rbTestFrameStart(void)
 {
     s32 tick;
 
@@ -68,9 +69,13 @@ void portRollbackFrameStart(void)
             s.phase = 0;
         }
     }
-    if (s.phase < 0 || s.phase == 3 || !portNetMatchActive())
+    if (s.phase < 0)
     {
-        return;
+        return 0;
+    }
+    if (s.phase == 3 || !portNetMatchActive())
+    {
+        return 1;
     }
     tick = netLockstepTick();
     if (s.phase == 0 && tick == s.t)
@@ -91,7 +96,7 @@ void portRollbackFrameStart(void)
         {
             printf("ge: rbtest: restore refused\n");
             s.phase = 3;
-            return;
+            return 1;
         }
         netLockstepRewind(s.t);
         printf("ge: rbtest: restored tick %d in %.2f ms, replaying %d ticks\n", (int) s.t, netCoreNowMs() - t0, (int) s.k);
@@ -106,7 +111,7 @@ void portRollbackFrameStart(void)
         }
         else
         {
-            return;   /* the replay comes back to T + K in later frames */
+            return 1;   /* the replay comes back to T + K in later frames */
         }
     }
     if (s.phase == 2 && tick == s.t + s.k)
@@ -139,4 +144,5 @@ void portRollbackFrameStart(void)
         }
         s.phase = 3;
     }
+    return 1;
 }
