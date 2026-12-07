@@ -63,7 +63,10 @@ add_compile_options(
     # fast3d C++ needs hosted stdlib and no ms-extensions quirks.
     $<$<COMPILE_LANGUAGE:C>:-ffreestanding>
     $<$<COMPILE_LANGUAGE:C>:-fms-extensions>
-    $<$<COMPILE_LANGUAGE:C>:-fcommon>
+    # No common symbols: every global lands in its own file's .data / .bss,
+    # in link order, so the game's state is one block between the markers
+    # below (port/src/rollback/gamestate.h). No variable is defined twice.
+    $<$<COMPILE_LANGUAGE:C>:-fno-common>
 )
 endif()
 # -no-pie: the compiled-in asset objects (below) are built -fno-pic so their
@@ -144,6 +147,8 @@ endif()
 
 # Game logic: everything in src/game.
 file(GLOB GAME_SRC CONFIGURE_DEPENDS src/game/*.c)
+# the profiler's graph (real time, not the simulation): outside the rollback markers
+list(REMOVE_ITEM GAME_SRC ${CMAKE_SOURCE_DIR}/src/game/speedgraphrenderer.c)
 
 # Engine layer: the src/*.c files the N64 build compiles, minus N64-only
 # machinery the port deletes (boot chain, TLB pager, rmon, usb, crash handler).
@@ -151,10 +156,18 @@ file(GLOB ENGINE_SRC_ALL CONFIGURE_DEPENDS src/*.c)
 set(ENGINE_EXCLUDE boot tlb_manage tlb_hardwire rmon usb debug crash motor)
 # motor.c is GE's own osMotor* implementation over raw PIF-ram DMA - not
 # backable by the shim; port/src/motor_stub.c provides the API.
+# The machine around the game - threads, scheduler, main loop, framebuffer,
+# stacks, audio - is linked after the game-state end marker: a rollback must
+# never put these back (port/src/rollback/gamestate.c).
+set(ENGINE_MACHINE audi boss cfb init music pi ramrom sched snd speed_graph stacks vi)
 set(ENGINE_SRC)
+set(MACHINE_SRC ${CMAKE_SOURCE_DIR}/src/game/speedgraphrenderer.c)
 foreach(f ${ENGINE_SRC_ALL})
     get_filename_component(base ${f} NAME_WE)
-    if(NOT base IN_LIST ENGINE_EXCLUDE)
+    if(base IN_LIST ENGINE_EXCLUDE)
+    elseif(base IN_LIST ENGINE_MACHINE)
+        list(APPEND MACHINE_SRC ${f})
+    else()
         list(APPEND ENGINE_SRC ${f})
     endif()
 endforeach()
@@ -175,6 +188,8 @@ set(GU_SRC
     src/libultra/gu/scale.c        # guScale/guScaleF
     src/libultra/gu/sins.c         # sins (s16 sine-table)
     src/libultra/gu/translate.c    # guTranslate
+)
+set(AUDIO_SRC
     # ---- AUDIO: the real AL synthesizer, which only builds Acmd lists that
     # port/src/audio_pc.c executes. bnkf.c is deliberately absent because
     # audio_stubs.c has the big-endian-aware alBnkfNew.
@@ -366,10 +381,16 @@ set_source_files_properties(assets/animationtable_data.c assets/animationtable_e
 
 # Port layer (grows as PD-derived pieces land; see docs/port/).
 file(GLOB PORT_SRC CONFIGURE_DEPENDS port/src/*.c)
+# Port files that hold simulation state (the RNG seeds) link with the game,
+# inside the rollback markers (add_executable below).
+set(PORT_SIM_SRC ${CMAKE_SOURCE_DIR}/port/src/n64_random.c)
+list(REMOVE_ITEM PORT_SRC ${PORT_SIM_SRC})
 # Online play (port/src/net): game-agnostic modules over one adapter (net_game.c)
 # and a transport per platform - see port/src/net/net_transport.h.
 file(GLOB PORT_NET_SRC CONFIGURE_DEPENDS port/src/net/*.c)
 list(APPEND PORT_SRC ${PORT_NET_SRC})
+# Rollback: the simulation's snapshots (gs_begin.c / gs_end.c are linked as markers, apart)
+list(APPEND PORT_SRC port/src/rollback/gamestate.c port/src/rollback/rbtest.c)
 
 # GE_HEADLESS: no SDL at all (null renderer, silent audio), for the Linux -m32
 # ASan build where no 32-bit SDL exists. GE_SANITIZE adds ASan+UBSan (Linux gcc
@@ -529,7 +550,12 @@ else()
     set(OVERLAY_SRC port/src/overlay/ov_stub.c)
 endif()
 
-add_executable(ge ${GAME_SRC} ${ENGINE_SRC} ${GU_SRC} ${PORT_SRC}
+# The game's own sources sit between two markers: the linker keeps each
+# section's input order, so their .data and .bss form one block each, the
+# simulation state a rollback saves and restores (port/src/rollback/gamestate.c).
+# The audio synthesiser (AUDIO_SRC) and the port stay outside.
+add_executable(ge port/src/rollback/gs_begin.c ${GAME_SRC} ${ENGINE_SRC} ${GU_SRC} ${PORT_SIM_SRC} port/src/rollback/gs_end.c
+               ${MACHINE_SRC} ${AUDIO_SRC} ${PORT_SRC}
                ${ASSET_LOOSE_SRC} ${ASSET_OBJS} ${FAST3D_SRC} ${OVERLAY_SRC})
 target_include_directories(ge PRIVATE ${CMAKE_SOURCE_DIR}/port/imgui)
 # The executable is named GEMP, but the CMake target stays `ge` so build

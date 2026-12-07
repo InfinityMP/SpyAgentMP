@@ -70,6 +70,17 @@ OSPfs g_ContPfs[MAXCONTROLLERS];
 s32 g_ContDebugData = 0;
 
 struct contdata *g_ContDataPtr = &g_ContData[CONTDATA_REGULAR];
+
+#ifndef TARGET_N64
+/* port/src/rollback/gamestate.c: the live pad's ring, polled whatever the
+ * match does - a rollback leaves it alone (an online match reads the
+ * playback ring, which the netcode fills) */
+void *portJoyLiveRing(u32 *size)
+{
+    *size = sizeof(g_ContData[CONTDATA_REGULAR]);
+    return &g_ContData[CONTDATA_REGULAR];
+}
+#endif
 s32 g_ContBusy = 0;
 s32 g_ContPollDisableCount = 0;
 u8 g_ConnectedControllers = 0;

@@ -899,11 +899,15 @@ static f32 portHudSlideEase(f32 t)
     return t * t * (3.0f - 2.0f * t);   /* smoothstep */
 }
 
+/* the rendered frame the HUD slide last stepped on: presentation, which a
+ * rollback leaves as it is (port/src/rollback/gamestate.c holes) */
+unsigned int g_portHudSlideLastFrame;
+
 void portHudSlideTick(void)
 {
     extern unsigned int g_PortFramesPumped;
     extern f32 portTickDelta;   /* frametiming.c: this tick's field delta */
-    static unsigned int last;
+    unsigned int last = g_portHudSlideLastFrame;
     const f32 step = portTickDelta / 30.0f;   /* half a second end to end */
     const f32 hud = hudWantsEdges() ? 1.0f : 0.0f;
     const f32 health = healthWantsEdges() ? 1.0f : 0.0f;
@@ -913,7 +917,7 @@ void portHudSlideTick(void)
         g_portHudSlide = hud;
         g_portHealthSlide = health;
     }
-    last = g_PortFramesPumped;
+    g_portHudSlideLastFrame = g_PortFramesPumped;
     /* step toward the setting and stop on it: stepping away from it at rest made
      * a Wide HUD bounce between 1 and 1 - step every other tick */
     if (hud > g_portHudSlide) { g_portHudSlide = (g_portHudSlide + step < hud) ? g_portHudSlide + step : hud; }

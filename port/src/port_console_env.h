@@ -29,6 +29,7 @@ static const char *const sPortConEnvNames[] = {
     "GE_ASSUMEFOCUS",
     "GE_AUTOBTN",
     "GE_NETENDAFTER",
+    "GE_RBTEST",
     "GE_NOUPDATE",
     "GE_UPDATE_API",
     "GE_UPDATE_AUTO",

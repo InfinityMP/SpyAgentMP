@@ -328,10 +328,20 @@ s32 netLockstepPlayback(void *samples, s32 lastSample)
     {
         NetFrame mine;
         const s32 lt = T + s.cfg.inputDelay;
-        netGameSampleLocalInput(s.cfg.localSlot, &mine);
-        storeFrame(s.cfg.localSlot, lt, &mine);
-        s.localNewest = lt;
-        sendLocalFrames(lt);
+        if (hasFrame(s.cfg.localSlot, lt))
+        {   /* a re-run after a rollback: this tick's input was sampled and
+             * sent already, and every machine must see that one */
+        }
+        else
+        {
+            netGameSampleLocalInput(s.cfg.localSlot, &mine);
+            storeFrame(s.cfg.localSlot, lt, &mine);
+            if (lt > s.localNewest)
+            {
+                s.localNewest = lt;
+            }
+        }
+        sendLocalFrames(s.localNewest);
     }
 
     /* admission guaranteed tick T is complete; anything still missing was given up on */
@@ -366,6 +376,20 @@ s32 netLockstepPlayback(void *samples, s32 lastSample)
         netLog("lockstep running (first second simulated)");
     }
     return index;
+}
+
+s32 netLockstepTick(void)
+{
+    return s.tick;
+}
+
+void netLockstepRewind(s32 tick)
+{
+    if (s.active && tick >= 0 && tick <= s.tick && s.tick - tick < LS_RING)
+    {
+        s.tick = tick;
+        s.waitingTick = -1;
+    }
 }
 
 s32 netLockstepWaiting(s32 *slot, f64 *ms)

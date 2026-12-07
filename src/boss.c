@@ -737,6 +737,13 @@ void bossMainloop(void)
                             speedgraphRenderGraph();
                             speedgraphMarkerCommit();
                             speedgraphMarkerHandler(0x20000);
+#ifndef TARGET_N64
+                            {   /* online: a rollback restores the state here, between
+                                 * ticks, before this one consumes its input */
+                                extern void portRollbackFrameStart(void);
+                                portRollbackFrameStart();
+                            }
+#endif
                             joyConsumeSamplesWrapper();
                             permit_stderr(0);
 

@@ -57,6 +57,13 @@ const NetFrame *netLockstepFrame(s32 player);
 
 NetLockstepStats netLockstepStats(void);
 
+/** The next tick to run. */
+s32  netLockstepTick(void);
+
+/** Run again from 	ick (a rollback restored the state before it): every
+ *  frame from there is still stored, and local frames already sent stay. */
+void netLockstepRewind(s32 tick);
+
 /** NET_MSG_FRAMES / NET_MSG_FRAMES_RESEND / NET_MSG_FRAMES_NACK */
 void netLockstepOnMessage(s32 fromPeer, u8 type, NetReader *r);
 
