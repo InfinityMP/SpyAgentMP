@@ -232,7 +232,9 @@ void netBhHostStart(const char *lobbyName, const char *build, s32 maxPlayers, u1
     b.maxPlayers = maxPlayers;
     b.hosting = b.hostStart(BH_GAME, lobbyName, bhVersion(build), maxPlayers, meta, port) == 0;
     {   /* the close box and EXIT GAME end in exit(0): withdraw the room there,
-         * or it stays listed until the server's 90 s expiry */
+         * or it stays listed until the server expires it (beholder e386600:
+         * out of the list 30 s after the last check-in, gone at 60 s; the
+         * library checks in every 1.5 s while hosting) */
         static s32 armed;
         if (b.hosting && !armed)
         {

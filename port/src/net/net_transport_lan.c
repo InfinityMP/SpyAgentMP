@@ -1055,7 +1055,16 @@ static void serviceBeholder(void)
                 if (s.role == LAN_ROLE_JOINING && s.bhWaiting)
                 {
                     char why[NET_EVENT_TEXT_MAX];
-                    snprintf(why, sizeof(why), "online room: %s", e.text);
+                    if (strstr(e.text, "NOT_FOUND") != NULL)
+                    {   /* Beholder: the room stopped checking in (its host crashed or
+                         * lost its link) - say so, and drop it from the list */
+                        snprintf(why, sizeof(why), "that room is no longer online");
+                        netBhRefresh();
+                    }
+                    else
+                    {
+                        snprintf(why, sizeof(why), "online room: %s", e.text);
+                    }
                     s.bhWaiting = 0;
                     resetSession();
                     pushEvent(NET_EV_ERROR, 0, why, 0);
