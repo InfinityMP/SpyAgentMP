@@ -972,6 +972,10 @@ void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
     ImGui::BeginGroup();
     agentCard(s, cardW);
     ImGui::EndGroup();
+    /* the foot of the agent's column: the community's invite card */
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + h - S(48)));
+    if (ImGui::Button("DISCORD", ImVec2(cardW, 0)))
+        gInviteUp = true;
 
     const float rightX = at.x + cardW + S(50);
     const float rightW = at.x + w - rightX;
@@ -986,10 +990,7 @@ void connectionTab(const OvSnapshot &s, ImVec2 at, float w, float h)
     else
     {
         ImGui::PushFont(fontUi, S(20));
-        /* first, never where the page starts: the community's invite card */
-        if (ImGui::RadioButton("INFINITY", false))
-            gInviteUp = true;
-        ImGui::SameLine(0, S(40));
+
         if (ImGui::RadioButton("FIND", gPage == PAGE_FIND))
         {
             gPage = PAGE_FIND;
