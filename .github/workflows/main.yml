@@ -2,6 +2,14 @@ name: PC-Port-Build
 
 on:
   push:
+    # a release: push a tag vX.Y.Z (stable) or vX.Y.Z-rcN (alpha). The build
+    # stamps it as the game's version and the release job publishes
+    # GoldeneyeMP-windows-x86.zip, the file the in-game updater installs.
+    # (Path filters are not applied to tag pushes.)
+    tags:
+    - 'v*'
+    branches:
+    - '**'
     paths-ignore: 
     - 'tools/**'
     - '*.md'
@@ -18,6 +26,10 @@ env:
   SDL2_VERSION: 2.30.11
   SDL2_MINGW_SHA1: a44b17a6521b40e04d7beaae90b4b3ce19e62e7b
   SDL2_SRC_SHA1: f3cdd91df44653518d4f3db5fdc775170016aa85
+  # beholder.dll (online rooms) shipped in the release zip: the client release
+  # tag, and the SHA-256 GitHub publishes for its Windows x86 DLL
+  BEHOLDER_TAG: client-v0.1.0-rc.2
+  BEHOLDER_DLL_SHA256: b6cff3decd08d1dc4f8e853d186f87681921ab10c354eac6cd3533e1aaff0565
 
 jobs:
   build-linux:
@@ -125,9 +137,72 @@ jobs:
           cmake -B build_win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake -DCMAKE_BUILD_TYPE=Debug -DGE_VIDEO=ON
           cmake --build build_win -j$(nproc)
 
+      # the game, its updater (GEMP-Updater.exe) and SDL2 with its licence
+      - name: Collect Windows files
+        run: |
+          mkdir -p win
+          cp build_win/GEMP.exe build_win/GEMP-Updater.exe build_win/SDL2.dll win/
+          cp third_party/SDL2-${SDL2_VERSION}/LICENSE.txt win/SDL2-LICENSE.txt
+
       - name: Upload Windows executable
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: GEMP-windows-x86
-          path: build_win/GEMP.exe
+          path: win/
           retention-days: 3
+
+  # A tag vX.Y.Z / vX.Y.Z-rcN: GoldeneyeMP-windows-x86.zip on a GitHub release.
+  # -rcN tags are prereleases (the updater's Alpha channel). The zip is flat:
+  # the updater replaces the game's files with it and refuses gemp.ini and
+  # anything under Data/ except Data/shaders_base.txt, so no player file ships.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-windows
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Check the tag
+        run: |
+          echo "${GITHUB_REF_NAME}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$' \
+            || { echo "::error::release tags are vX.Y.Z or vX.Y.Z-rcN, not ${GITHUB_REF_NAME}"; exit 1; }
+
+      - name: Get the Windows build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: GEMP-windows-x86
+          path: dist
+
+      - name: Get beholder.dll
+        run: |
+          wget -O dist/beholder.dll "https://github.com/InfinityMP/beholder/releases/download/${BEHOLDER_TAG}/beholder-windows-x86.dll"
+          echo "${BEHOLDER_DLL_SHA256}  dist/beholder.dll" | sha256sum -c -
+          mkdir -p dist/licenses
+          wget -O dist/licenses/beholder-LICENSE-MIT.txt "https://github.com/InfinityMP/beholder/releases/download/${BEHOLDER_TAG}/LICENSE-MIT"
+          wget -O dist/licenses/beholder-THIRD_PARTY_NOTICES.txt "https://github.com/InfinityMP/beholder/releases/download/${BEHOLDER_TAG}/THIRD_PARTY_NOTICES.txt"
+          echo "beholder.dll: https://github.com/InfinityMP/beholder/tree/${BEHOLDER_TAG}" > dist/licenses/beholder-SOURCE.txt
+
+      - name: Pack GoldeneyeMP-windows-x86.zip
+        run: |
+          mv dist/SDL2-LICENSE.txt dist/licenses/
+          cp LICENSE dist/LICENSE.txt
+          cp tools/gamecontrollerdb.txt tools/gamecontrollerdefault.txt tools/gemp_ini_help.txt dist/
+          mkdir -p dist/Data
+          cp tools/shaders_base.txt dist/Data/shaders_base.txt
+          # puff.c (the updater's inflate) is zlib-licensed: its notice
+          sed -n '/^\/\* puff.h/,/\*\//p' port/src/update/puff.h > dist/licenses/puff-LICENSE.txt
+          (cd dist && zip -9 -r ../GoldeneyeMP-windows-x86.zip .)
+          unzip -l GoldeneyeMP-windows-x86.zip
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          case "${GITHUB_REF_NAME}" in *-rc*) pre="--prerelease" ;; esac
+          gh release create "${GITHUB_REF_NAME}" GoldeneyeMP-windows-x86.zip \
+            --title "GoldeneyeMP ${GITHUB_REF_NAME}" --generate-notes --verify-tag $pre

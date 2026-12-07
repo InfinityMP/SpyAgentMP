@@ -94,6 +94,27 @@ const char *portBuildString(void)
     return PORT_BUILD_STRING;
 }
 
+/* THE RELEASE this build is ("v1.2.0", "v1.2.0-rc3"), or "" for a dev build:
+ * buildinfo.cmake stamps it when HEAD is a release tag. The updater compares it
+ * with GitHub's releases. */
+const char *portVersionString(void)
+{
+    return PORT_VERSION;
+}
+
+/* the version as players read it: "v1.2.0", or "DEV 2187-20261207" */
+const char *portVersionLabel(void)
+{
+    static char label[64];
+
+    if (PORT_VERSION[0] != '\0')
+    {
+        return PORT_VERSION;
+    }
+    snprintf(label, sizeof(label), "DEV %s", PORT_BUILD_STRING);
+    return label;
+}
+
 /* WHICH BUILD THIS IS, for the window title, the legal screen's build line and
  * the credits: the git branch it was built from (buildinfo.cmake), else
  * "PC-Port". Other ports override it with -DPORT_PLATFORM_NAME="\"Xbox-Port\""

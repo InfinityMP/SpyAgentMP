@@ -26,6 +26,7 @@
 #include "imgui_internal.h"   /* SetKeyOwner, NavMoveRequestTryWrapping */
 #include "port_net.h"
 #include "port_overlay.h"
+#include "port_update.h"
 #include "ov_bridge.h"
 #include "ov_kit.h"
 #include "ov_osk.h"
@@ -1701,6 +1702,7 @@ void buttonsPage(ImVec2 at, float w, float h)
 
 extern "C" const char *portBuildString(void);    /* the build's stamp */
 extern "C" const char *portPlatformName(void);
+extern "C" const char *portVersionLabel(void);   /* "v1.2.0" or "DEV <build>" */
 
 void creditsPage(ImVec2 at, float w, float h)
 {
@@ -1721,8 +1723,8 @@ void creditsPage(ImVec2 at, float w, float h)
     ImGui::BeginChild("credits", ImVec2(w, h), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
     heading("GOLDENEYEMP");
     {
-        char built[96];
-        snprintf(built, sizeof(built), "BUILD %s (%s)", portBuildString(), portPlatformName());
+        char built[128];
+        snprintf(built, sizeof(built), "%s  -  BUILD %s (%s)", portVersionLabel(), portBuildString(), portPlatformName());
         label(built);
     }
     ImGui::Dummy(ImVec2(0, S(14)));
@@ -1738,6 +1740,336 @@ void creditsPage(ImVec2 at, float w, float h)
     ImGui::PopFont();
     ImGui::PopTextWrapPos();
     ImGui::EndChild();
+}
+
+/* ---- SETTINGS > UPDATES: this copy's version, the newest release, the install --------------- */
+
+constexpr int kUpdatesCat = 6;   /* ovSetCategory's "UPDATES"; its one option row is the channel */
+bool gUpdModal;                  /* the install's dossier card is up */
+int gUpdShownState = -1;         /* the card's stage... */
+double gUpdStageAt;              /* ...and when it began: the typed lines start over */
+
+/* the card's typed lines, one after another while a stage lasts */
+const char *const kUpdDownLines[] = {
+    "Fetching MI5 servers...",
+    "Establishing a secure line to Q Branch...",
+    "Routing through the Severnaya relay...",
+    "Slipping past the Janus firewall...",
+    "Receiving the encrypted dossier...",
+    "Checking the line for taps...",
+};
+const char *const kUpdVerifyLines[] = {
+    "Checking Q Branch's seal (SHA-256)...",
+    "Comparing fingerprints with GitHub's records...",
+};
+const char *const kUpdExtractLines[] = {
+    "Decrypting the dossier...",
+    "Unpacking field equipment...",
+    "Shredding the envelope...",
+};
+const char *const kUpdReadyLines[] = { "Orders received. Awaiting your word, 007." };
+const char *const kUpdRestartLines[] = { "Redeploying agent...", "Back in the field shortly." };
+const char *const kUpdFailLines[] = { "The transmission was compromised." };
+const char *const kUpdIdleLines[] = { "Line closed. Standing by." };
+
+bool updBusy(int st)
+{
+    return st == PORT_UPD_DOWNLOADING || st == PORT_UPD_VERIFYING || st == PORT_UPD_EXTRACTING;
+}
+
+void megabytes(char *buf, size_t cap, long long done, long long size)
+{
+    if (size > 0)
+        snprintf(buf, cap, "%.1f / %.1f MB   %d%%", done / 1048576.0, size / 1048576.0, (int) (done * 100 / size));
+    else
+        snprintf(buf, cap, "%.1f MB", done / 1048576.0);
+}
+
+/* typed text at a size and colour, wrapped to the cursor's column */
+void typedWrap(const char *text, float size, ImU32 col)
+{
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(col));
+    ImGui::PushFont(fontType, S(size));
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopFont();
+    ImGui::PopStyleColor();
+    ImGui::PopTextWrapPos();
+}
+
+void updatesHeader(const PortUpdateInfo &u)
+{
+    label("THIS COPY");
+    ImGui::PushFont(fontType, S(34));
+    ImGui::TextUnformatted(u.current);
+    ImGui::PopFont();
+    label(u.state == PORT_UPD_UNSUPPORTED ? "UPDATES ARE OFF IN THIS COPY"
+          : u.dev ? "A DEV BUILD: RELEASES SHOW HERE, THE GAME NEVER ANNOUNCES THEM"
+                  : "MI6 IS ASKED FOR NEW ORDERS EACH TIME THE GAME STARTS");
+    ImGui::Dummy(ImVec2(0, S(8)));
+}
+
+void updatesBody(const PortUpdateInfo &u)
+{
+    section("LATEST ORDERS");
+    char line[256];
+    const int st = u.state;
+    if (st == PORT_UPD_UNSUPPORTED)
+    {
+        typedWrap("The game updates itself on Windows. Here, download the new release from GitHub "
+                  "(github.com/InfinityMP/GoldeneyeMP/releases).", 20, INK);
+        return;
+    }
+    if (st == PORT_UPD_IDLE || st == PORT_UPD_CHECKING)
+    {
+        const int dots = (int) (ImGui::GetTime() * 3.0) % 4;
+        snprintf(line, sizeof(line), "Contacting MI6%.*s", dots, "...");
+        typedWrap(line, 22, INK);
+        return;
+    }
+    if (st == PORT_UPD_CHECK_FAILED)
+    {
+        typedWrap(u.error, 20, STAMP);
+    }
+    else if (u.latest[0] == '\0')
+    {
+        typedWrap(u.alpha ? "No release yet, alpha or stable." : "No stable release yet. The Alpha channel may have one.", 20, INK);
+    }
+    else if (st == PORT_UPD_UPTODATE)
+    {
+        snprintf(line, sizeof(line), "%s is the newest %s release: this copy is up to date.", u.latest, u.alpha ? "alpha" : "stable");
+        typedWrap(line, 20, INK);
+    }
+    else
+    {
+        ImGui::PushFont(fontUi, S(28));
+        ImGui::TextUnformatted(u.latest);
+        ImGui::PopFont();
+        ImGui::SameLine(0, S(14));
+        snprintf(line, sizeof(line), "%s%s%s", u.latestRc ? "ALPHA" : "STABLE", u.published[0] ? "  -  RELEASED " : "", u.published);
+        ImGui::AlignTextToFramePadding();
+        label(line);
+        if (u.notes[0] != '\0')
+        {
+            ImGui::BeginChild("notes", ImVec2(0, S(110)), ImGuiChildFlags_Borders, ImGuiWindowFlags_None);
+            typedWrap(u.notes, 18, INK);
+            ImGui::EndChild();
+        }
+        ImGui::Dummy(ImVec2(0, S(8)));
+        if (st == PORT_UPD_AVAILABLE || st == PORT_UPD_FAILED)
+        {
+            if (st == PORT_UPD_FAILED)
+                typedWrap(u.error, 18, STAMP);
+            char btn[64];
+            snprintf(btn, sizeof(btn), st == PORT_UPD_FAILED ? "TRY AGAIN" : u.dev ? "INSTALL %s" : "INSTALL UPDATE", u.latest);
+            if (stampButton(btn))
+            {
+                portUpdateInstall();
+                gUpdModal = true;
+            }
+        }
+        else if (updBusy(st))
+        {
+            if (st == PORT_UPD_DOWNLOADING)
+                megabytes(line, sizeof(line), u.done, u.size);
+            else
+                snprintf(line, sizeof(line), st == PORT_UPD_VERIFYING ? "CHECKING THE SEAL..." : "UNPACKING...");
+            label(line);
+            if (plainButton("SHOW PROGRESS"))
+                gUpdModal = true;
+        }
+        else if (st == PORT_UPD_READY || st == PORT_UPD_RESTARTING)
+        {
+            if (stampButton("RESTART TO INSTALL", st == PORT_UPD_READY))
+                gUpdModal = true;
+        }
+    }
+    ImGui::Dummy(ImVec2(0, S(6)));
+    if (plainButton("CHECK AGAIN", st == PORT_UPD_UPTODATE || st == PORT_UPD_AVAILABLE || st == PORT_UPD_CHECK_FAILED || st == PORT_UPD_FAILED))
+        portUpdateCheck();
+}
+
+/* the install as an MI6 file card: a headline per stage, typed lines, a
+ * redaction-bar progress, and what to do next */
+void updatesModal(const PortUpdateInfo &u)
+{
+    static const char *const kId = "##orders";
+    if (!gUpdModal)
+        return;
+    if (!ImGui::IsPopupOpen(kId))
+        ImGui::OpenPopup(kId);
+    const int st = u.state;
+    if (st != gUpdShownState)
+    {
+        gUpdShownState = st;
+        gUpdStageAt = ImGui::GetTime();
+    }
+    const ImVec2 disp = ImGui::GetIO().DisplaySize;
+    const ImVec2 size(S(860), S(500));
+    ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(size);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(PAPER_LT));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(PAPER_EDGE));
+    ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.02f, 0.02f, 0.02f, 0.62f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(40), S(30)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, S(2));
+    const bool open = ImGui::BeginPopupModal(kId, nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
+                                                                | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(3);
+    if (!open)
+        return;
+
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImVec2 wp = ImGui::GetWindowPos();
+    const float padX = S(40);
+    const double now = ImGui::GetTime();
+
+    /* the file's top line, and the stamp */
+    dl->AddRectFilled(wp, ImVec2(wp.x + size.x, wp.y + S(6)), STAMP);
+    dl->AddText(fontUi, S(16), ImVec2(wp.x + padX, wp.y + S(22)), GOLD, "SECRET INTELLIGENCE SERVICE  //  Q BRANCH");
+    {
+        const char *ref = "FILE GE-007/UPD";
+        const ImVec2 rs = fontType->CalcTextSizeA(S(16), FLT_MAX, 0, ref);
+        dl->AddText(fontType, S(16), ImVec2(wp.x + size.x - padX - rs.x, wp.y + S(22)), INK_DIM, ref);
+        const char *stamp = st == PORT_UPD_FAILED ? "COMPROMISED" : st == PORT_UPD_READY || st == PORT_UPD_RESTARTING ? "APPROVED" : "EYES ONLY";
+        const ImVec2 ss = fontUi->CalcTextSizeA(S(30), FLT_MAX, 0, stamp);
+        const ImVec2 c(wp.x + size.x - padX - ss.x * 0.5f - S(14), wp.y + S(92));
+        rotatedRect(dl, c, ImVec2(ss.x * 0.5f + S(14), ss.y * 0.5f + S(6)), -0.10f, alpha(STAMP, 0.85f), S(3));
+        rotatedRect(dl, c, ImVec2(ss.x * 0.5f + S(9), ss.y * 0.5f + S(2)), -0.10f, alpha(STAMP, 0.55f), S(1.5f));
+        dl->AddText(fontUi, S(30), ImVec2(c.x - ss.x * 0.5f, c.y - ss.y * 0.5f), alpha(STAMP, 0.85f), stamp);
+    }
+
+    /* the headline, and what is being installed */
+    const char *head = st == PORT_UPD_DOWNLOADING ? "INTERCEPTING TRANSMISSION"
+                     : st == PORT_UPD_VERIFYING   ? "CHECKING THE SEAL"
+                     : st == PORT_UPD_EXTRACTING  ? "DECRYPTING DOSSIER"
+                     : st == PORT_UPD_READY       ? "ORDERS RECEIVED"
+                     : st == PORT_UPD_RESTARTING  ? "REDEPLOYING AGENT"
+                     : st == PORT_UPD_FAILED      ? "MISSION FAILED"
+                                                  : "TRANSMISSION CLOSED";
+    ImGui::SetCursorPos(ImVec2(padX, S(58)));
+    ImGui::PushFont(fontUi, S(40));
+    ImGui::TextUnformatted(head);
+    ImGui::PopFont();
+    {
+        char what[96];
+        snprintf(what, sizeof(what), "GOLDENEYEMP %s  >>  %s", u.current, u.latest[0] ? u.latest : "?");
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(INK_DIM));
+        ImGui::PushFont(fontType, S(19));
+        ImGui::TextUnformatted(what);
+        ImGui::PopFont();
+        ImGui::PopStyleColor();
+    }
+    ImGui::Dummy(ImVec2(0, S(18)));
+
+    /* the typed line: a new one every few seconds, letter by letter */
+    {
+        const char *const *lines = kUpdIdleLines;
+        int n = 1;
+        switch (st)
+        {
+            case PORT_UPD_DOWNLOADING: lines = kUpdDownLines; n = IM_ARRAYSIZE(kUpdDownLines); break;
+            case PORT_UPD_VERIFYING: lines = kUpdVerifyLines; n = IM_ARRAYSIZE(kUpdVerifyLines); break;
+            case PORT_UPD_EXTRACTING: lines = kUpdExtractLines; n = IM_ARRAYSIZE(kUpdExtractLines); break;
+            case PORT_UPD_READY: lines = kUpdReadyLines; n = 1; break;
+            case PORT_UPD_RESTARTING: lines = kUpdRestartLines; n = IM_ARRAYSIZE(kUpdRestartLines); break;
+            case PORT_UPD_FAILED: lines = kUpdFailLines; n = 1; break;
+            default: break;
+        }
+        const double per = 2.8;
+        const double since = now - gUpdStageAt;
+        const int k = (int) (since / per);
+        const int idx = (n > 1) ? k % n : 0;
+        const double lineAge = (n > 1) ? since - k * per : since;
+        const char *l = lines[idx];
+        const int len = (int) strlen(l);
+        const int shown = ImMin(len, (int) (lineAge * 40.0));
+        char buf[128];
+        snprintf(buf, sizeof(buf), "> %.*s%s", shown, l, fmod(now, 0.8) < 0.45 ? "_" : " ");
+        ImGui::PushFont(fontType, S(24));
+        ImGui::TextUnformatted(buf);
+        ImGui::PopFont();
+    }
+    ImGui::Dummy(ImVec2(0, S(14)));
+
+    /* the progress: redaction bars filling in */
+    if (updBusy(st) || st == PORT_UPD_READY || st == PORT_UPD_RESTARTING)
+    {
+        const int cells = 36;
+        float frac = 1.0f;
+        if (st == PORT_UPD_DOWNLOADING)
+            frac = u.size > 0 ? (float) ((double) u.done / (double) u.size) : 0.0f;
+        else if (st == PORT_UPD_EXTRACTING)
+            frac = u.size > 0 ? (float) ((double) u.done / (double) u.size) : 0.0f;
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float barW = size.x - padX * 2, cw = barW / cells, ch = S(22);
+        const int full = (int) (frac * cells);
+        for (int i = 0; i < cells; i++)
+        {
+            const ImVec2 a(at.x + i * cw + S(1.5f), at.y), b(at.x + (i + 1) * cw - S(1.5f), at.y + ch);
+            if (i < full || (st == PORT_UPD_VERIFYING && fmod(now * 4.0 + i * 0.15, 2.0) < 1.0))
+                dl->AddRectFilled(a, b, INK);
+            else if (i == full && updBusy(st))
+                dl->AddRectFilled(a, b, fmod(now, 0.5) < 0.25 ? STAMP : alpha(STAMP, 0.25f));
+            else
+                dl->AddRect(a, b, alpha(INK, 0.25f), 0, 0, S(1));
+        }
+        ImGui::Dummy(ImVec2(barW, ch + S(6)));
+        char line[96];
+        if (st == PORT_UPD_DOWNLOADING)
+            megabytes(line, sizeof(line), u.done, u.size);
+        else if (st == PORT_UPD_EXTRACTING)
+            snprintf(line, sizeof(line), "FILE %lld / %lld", u.done, u.size);
+        else if (st == PORT_UPD_VERIFYING)
+            snprintf(line, sizeof(line), "SHA-256");
+        else
+            snprintf(line, sizeof(line), "VERIFIED  -  SHA-256 MATCHES GITHUB'S");
+        label(line);
+    }
+    ImGui::Dummy(ImVec2(0, S(10)));
+    if (st == PORT_UPD_READY)
+        typedWrap(gModel.canAbort ? "Finish or abort the mission first: the game closes to install."
+                                  : "The game closes, swaps its files and starts again by itself. "
+                                    "Settings, saves and profiles stay as they are.",
+                  18, gModel.canAbort ? STAMP : INK);
+    else if (st == PORT_UPD_FAILED)
+        typedWrap(u.error, 19, STAMP);
+
+    /* what next */
+    ImGui::SetCursorPos(ImVec2(padX, size.y - S(86)));
+    bool close = false;
+    const bool back = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
+    if (updBusy(st))
+    {
+        if (plainButton("ABORT"))
+            portUpdateCancel();
+        ImGui::SameLine(0, S(16));
+        if (plainButton("KEEP GOING IN THE BACKGROUND") || back)
+            close = true;
+        ImGui::SetItemDefaultFocus();
+    }
+    else if (st == PORT_UPD_READY)
+    {
+        if (stampButton("RESTART NOW", !gModel.canAbort))
+            send(OV_CMD_UPDATE_RESTART);
+        ImGui::SetItemDefaultFocus();
+        ImGui::SameLine(0, S(16));
+        if (plainButton("LATER") || back)
+            close = true;
+    }
+    else if (st != PORT_UPD_RESTARTING)
+    {
+        if (plainButton("CLOSE") || back)
+            close = true;
+        ImGui::SetItemDefaultFocus();
+    }
+    if (close)
+    {
+        gUpdModal = false;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
 }
 
 /* ---- SETTINGS ------------------------------------------------------------------------------ */
@@ -1883,6 +2215,12 @@ void settingsTab(ImVec2 at, float w, float h)
     int nowHelp = -1;
     ImGui::BeginChild("settings", ImVec2(rightW, h - helpH), ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_NoBackground);
     section(ovSetCategory[gSetCat]);
+    PortUpdateInfo upd;
+    if (gSetCat == kUpdatesCat)
+    {
+        portUpdateGet(&upd);
+        updatesHeader(upd);
+    }
     bool anyRow = false;
     static int shownCat = -1, shownVersion;
     /* on a page change, or the first rows of a fresh opening; the mouse does not need it */
@@ -1909,7 +2247,11 @@ void settingsTab(ImVec2 at, float w, float h)
         else if (res.step != 0)
             send(OV_CMD_OPTSTEP, res.step, r.key);
     }
+    if (gSetCat == kUpdatesCat)
+        updatesBody(upd);
     ImGui::EndChild();
+    if (gSetCat == kUpdatesCat)
+        updatesModal(upd);
     if (nowHelp >= 0)
     {
         helpRow = nowHelp;
@@ -1945,6 +2287,7 @@ extern "C" void ovUiOpened(int tab, int page)
         if (e != nullptr && e[0] == 'g' && e[1] == 'm' && tab == PORT_OVERLAY_TAB_GAME) gMatchesUp = true;   /* "gmatches" */
         if (e != nullptr && e[0] == 's' && e[1] == 'b' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = kButtonsCat;   /* "sbuttons" */
         if (e != nullptr && e[0] == 's' && e[1] == 'g' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = 4;             /* "sgameplay" */
+        if (e != nullptr && e[0] == 's' && e[1] == 'u' && tab == PORT_OVERLAY_TAB_SETTINGS) { gSetCat = kUpdatesCat; gUpdModal = e[2] == 'm'; }   /* "supdates", "sumodal" */
         if (e != nullptr && e[0] == 's' && e[1] >= '0' && e[1] <= '7' && tab == PORT_OVERLAY_TAB_SETTINGS) gSetCat = e[1] - '0';   /* "s1": GRAPHICS */
     }
     if (page >= 0 && page < PORT_OVERLAY_PAGE_CHARS)

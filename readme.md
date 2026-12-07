@@ -33,6 +33,7 @@ Files next to the executable:
 | `Data/Logs/crash.log` | Written if the game crashes. |
 | `Mods/` | Reserved for modded carts. This build loads the stock cart only. |
 | `beholder.dll` | Optional (Windows). Online rooms through [Beholder](https://beholder.anarqz.dev). Keeps its key in `Data/beholder.key`. |
+| `GEMP-Updater.exe` | Windows. Installs updates: the game checks GitHub's releases at start (SETTINGS > UPDATES, Stable or Alpha channel), downloads the new zip, checks its SHA-256 against GitHub's, and this small program swaps the files in once the game closes, then starts it again. `gemp.ini` and `Data/` are never touched. Its log is `Data/Logs/updater.log`. |
 
 An older `midas.ini` (or `ge.ini`) is renamed to `gemp.ini` automatically on first run.
 

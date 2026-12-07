@@ -513,7 +513,11 @@ if(GE_VIDEO AND NOT EMSCRIPTEN)
         port/imgui/imgui_draw.cpp
         port/imgui/imgui_tables.cpp
         port/imgui/imgui_widgets.cpp
-        port/imgui/backends/imgui_impl_opengl3.cpp)
+        port/imgui/backends/imgui_impl_opengl3.cpp
+        # the updater (SETTINGS > UPDATES): Windows does the work, elsewhere it
+        # reads "not on this platform". puff.c is zlib's small inflate, for the zip
+        port/src/update/port_update.c
+        port/src/update/puff.c)
     # include/math.h (the decomp's, constants only) shadows the C library's
     # <math.h>; <cmath> reaches the real one with #include_next, as fast3d does
     foreach(f ${OVERLAY_SRC})
@@ -560,6 +564,20 @@ target_link_libraries(ge m)
 # Winsock: the LAN transport (port/src/net/net_socket.c)
 if(WIN32 AND NOT EMSCRIPTEN)
     target_link_libraries(ge ws2_32)
+endif()
+# the updater: GitHub over WinHTTP, the SHA-256 through BCrypt (both part of Windows)
+if(WIN32 AND NOT EMSCRIPTEN AND GE_VIDEO)
+    target_link_libraries(ge winhttp bcrypt)
+    target_include_directories(ge PRIVATE ${CMAKE_SOURCE_DIR}/port/src/update)
+    # GEMP-Updater.exe: swaps a staged update in after the game closes and
+    # starts it again (port/updater/gemp_updater.c). Plain Win32, nothing else:
+    # it must run with only itself, its copy sits in Data/Updates.
+    add_executable(gemp_updater WIN32 port/updater/gemp_updater.c port/updater/gemp_updater.rc)
+    set_target_properties(gemp_updater PROPERTIES OUTPUT_NAME GEMP-Updater)
+    target_compile_options(gemp_updater PRIVATE -municode)
+    target_link_options(gemp_updater PRIVATE -municode -static)
+    target_link_libraries(gemp_updater shell32 user32)
+    add_dependencies(ge gemp_updater)
 endif()
 
 if(GE_VIDEO)

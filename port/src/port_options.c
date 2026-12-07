@@ -102,6 +102,7 @@ static const s32 sMsaaVals[] = { 1, 2, 4, 8 };
 static const char *const sHudScaleText[] = { "Normal\n", "High\n" };
 /* weapon_fov: off = the gun follows the view FOV (vanilla), on = the default FOV */
 static const char *const sWeaponFovText[] = { "Match View\n", "Default\n" };
+static const char *const sUpdateChannelText[] = { "Stable\n", "Alpha\n" };
 static const char *const sMsaaText[] = { "OFF\n", "2x\n", "4x\n", "8x\n" };
 
 /* -1 = "hardware": the N64's own frame pacing on the 60 Hz sim (tickhz=hw in the ini) */
@@ -346,6 +347,9 @@ static const struct PortOpt sOpts[] = {
     ENUMR ("overlay_pad",       "[input]", "Overlay Button\n", PORTOPT_CAT_CONTROLLER, sOverlayPadVals, sOverlayPadText, NULL),
     /* the folder sheets' help box (front.c portSheetDrawHelp), Port Options */
     TOGGLE("setting_help",      "[display]", "Setting Help\n", PORTOPT_CAT_GAMEPLAY),
+    /* the updater's channel (port_update.c): Stable = vX.Y.Z only, Alpha = vX.Y.Z-rcN too.
+     * Shown on the overlay's SETTINGS > UPDATES page only */
+    TOGGLET("update_alpha",      "[display]", "Release Channel\n", PORTOPT_CAT_GAMEPLAY, sUpdateChannelText),
 };
 
 #define PORTOPT_COUNT ((s32)(sizeof(sOpts) / sizeof(sOpts[0])))

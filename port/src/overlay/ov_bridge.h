@@ -78,6 +78,7 @@ enum OvCmdType
     OV_CMD_WSET_SAVE,    /* text = the name to save it as */
     OV_CMD_WSET_DELETE,  /* text = a saved set's name */
     OV_CMD_QUIT,         /* leave the game */
+    OV_CMD_UPDATE_RESTART, /* SETTINGS > UPDATES: a staged update is ready - close for GEMP-Updater.exe */
     /* SETTINGS > BUTTONS (ov_model.c, port_watchpages.c's bind API) */
     OV_CMD_BIND_DEV,     /* arg = the device to edit (0 = mouse and keyboard) */
     OV_CMD_BIND_MODE,    /* a pad: port controls <-> the N64 control styles */
@@ -107,7 +108,7 @@ enum OvCmdType
 #include "port_mpoverlay.h"
 
 #define OV_SET_ROWS   80
-#define OV_SET_CATS   6
+#define OV_SET_CATS   7
 #define OV_QUICK_ROWS 8
 #define OV_HELP_MAX   200
 #define OV_CHARS_MAX  70

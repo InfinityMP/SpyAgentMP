@@ -7,6 +7,7 @@
 #include <string.h>
 #include "port_net.h"
 #include "port_overlay.h"
+#include "port_update.h"
 #include "ov_bridge.h"
 #include "../net/net_beholder.h"
 
@@ -181,6 +182,19 @@ static void runCommand(const OvCmd *c)
             sQuitAt = nowSeconds() + 1.6;
             break;
         }
+        case OV_CMD_UPDATE_RESTART:
+            /* the room closes as for QUIT GAME; then the updater waits for
+             * this process to end, swaps the files and starts the game again */
+            if (portUpdateLaunchSwap())
+            {
+                if (portNetExitMessage() != NULL)
+                {
+                    portNetLeave();
+                    portOverlaySetInternet(0);
+                }
+                sQuitAt = nowSeconds() + 1.2;   /* the modal's REDEPLOYING line, read */
+            }
+            break;
         case OV_CMD_LOCAL:
             if (!portNetInLobby() && portNetState() != PORTNET_CONNECTING)
             {
@@ -204,6 +218,15 @@ void portOverlaySimTick(void)
     int n, i;
     OvSnapshot snap;
 
+    {   /* the updater: the check at start, then its toasts */
+        static int updStarted;
+        if (!updStarted)
+        {
+            updStarted = 1;
+            portUpdateStart();
+        }
+        portUpdateTick();
+    }
     if (sQuitAt > 0.0 && nowSeconds() >= sQuitAt)
     {
         sQuitAt = 0.0;

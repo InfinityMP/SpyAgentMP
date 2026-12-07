@@ -130,6 +130,7 @@ static const struct PortOptHelp sHelp[] = {
     { "sfx_volume",         "How loud sound effects play." },
     { "stereo_pan",         "Effects pan left and right by position." },
     { "mute_unfocused",     "Mutes the game in the background." },
+    { "update_alpha",       "Stable: finished releases only. Alpha: release candidates too, earlier and less tested." },
 
     /* CONTROL, the player pages and the rebind list */
     { "@player",            "Set up this player's device, binds and controls." },

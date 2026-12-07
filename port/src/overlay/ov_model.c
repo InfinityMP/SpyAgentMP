@@ -111,7 +111,7 @@ s32 portInputLayoutDelete(s32 i);
 #define OV_WEAPON_NAMES 1
 #endif
 
-const char *const ovSetCategory[OV_SET_CATS] = { "DISPLAY", "GRAPHICS", "AUDIO", "CONTROLS", "GAMEPLAY", "HUD" };
+const char *const ovSetCategory[OV_SET_CATS] = { "DISPLAY", "GRAPHICS", "AUDIO", "CONTROLS", "GAMEPLAY", "HUD", "UPDATES" };
 
 /* the SETTINGS pages: the folder's sheets, regrouped (keys a build lacks are skipped) */
 static const struct { int cat; const char *key; } sSetRows[] = {
@@ -132,6 +132,7 @@ static const struct { int cat; const char *key; } sSetRows[] = {
     { 4, "mouse_auto_aim" }, { 4, "random_blood" }, { 4, "unlock_all" }, { 4, "setting_help" },
     { 5, "always_crosshair" }, { 5, "mission_timer" }, { 5, "pause_pillars" }, { 5, "hud_wide" },
     { 5, "health_wide" }, { 5, "hud_scale" }, { 5, "show_fps" }, { 5, "armor_hud" }, { 5, "watch_static" },
+    { 6, "update_alpha" },   /* UPDATES: the rest of the page is overlay_ui.cpp's updatesPanel */
 };
 
 /* the PLAYER tab's quick options: how this player aims and looks */

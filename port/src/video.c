@@ -138,6 +138,7 @@ static int s_CfgWatchStatic = 1;
 static int s_CfgFastPause = 0;     /* [display] fast_pause: the watch opens and closes at Rare's top speed (bondview2.c) */
 static int s_CfgMouseAutoAim = 0;   /* [display] mouse_auto_aim: 1 lets a mouse player use Auto-Aim (default: never) */
 static int s_CfgMuteUnfocused = 0; /* [display] mute_unfocused: audio_pc.c plays silence while the window has no focus */
+static int s_CfgUpdateAlpha = 0;   /* [display] update_alpha: the updater also offers release candidates (vX.Y.Z-rcN) */
 static int s_CfgArmorHud = 0;       /* [display] armor_hud: the health / armour arcs show on a body armour pickup (bondview2.c) */
 static int s_CfgWeaponFov = 0;      /* [display] weapon_fov: 1 = the gun draws at the default FOV (gunfire.c), 0 = Match View */
 static int s_CfgSettingHelp = 1;   /* [display] setting_help: the folder sheets' help box (front.c), default on */
@@ -353,6 +354,12 @@ extern double atan(double);
 static double videoFovAcross(double deg, double ratio)
 {
     return 2.0 * atan(tan(deg * VIDEO_DEG2RAD * 0.5) * ratio) / VIDEO_DEG2RAD;
+}
+
+/** [display] update_alpha: the updater's channel, 1 = release candidates too (port_update.c) */
+s32 portVideoUpdateAlpha(void)
+{
+    return s_CfgUpdateAlpha;
 }
 
 /** [display] mute_unfocused: audio_pc.c portAudioPump silences its output while unfocused */
@@ -1267,6 +1274,7 @@ static int videoSetDisplayOption(const char *key, const char *value)
     if (SDL_strcasecmp(key, "setting_help") == 0) { s_CfgSettingHelp = SDL_atoi(value) != 0; return 1; }
     if (SDL_strcasecmp(key, "mouse_auto_aim") == 0) { s_CfgMouseAutoAim = SDL_atoi(value) != 0; return 1; }
     if (SDL_strcasecmp(key, "mute_unfocused") == 0) { s_CfgMuteUnfocused = SDL_atoi(value) != 0; return 1; }
+    if (SDL_strcasecmp(key, "update_alpha") == 0) { s_CfgUpdateAlpha = SDL_atoi(value) != 0; return 1; }
     if (SDL_strcasecmp(key, "composite") == 0)    { (void) value; return 1; }   /* a day-one ini line: Classic Mode owns it now */
     if (SDL_strcasecmp(key, "mp_ltk_health") == 0) { s_CfgMpLtkHealth = SDL_atoi(value) != 0; return 1; }
     if (SDL_strcasecmp(key, "mp_no_armor") == 0)   { s_CfgMpNoArmor = SDL_atoi(value) != 0; return 1; }
@@ -1533,6 +1541,7 @@ s32 portVideoOptionGet(const char *key, s32 *out)
     if (SDL_strcasecmp(key, "setting_help") == 0) { *out = s_CfgSettingHelp; return 1; }
     if (SDL_strcasecmp(key, "mouse_auto_aim") == 0) { *out = s_CfgMouseAutoAim; return 1; }
     if (SDL_strcasecmp(key, "mute_unfocused") == 0) { *out = s_CfgMuteUnfocused; return 1; }
+    if (SDL_strcasecmp(key, "update_alpha") == 0) { *out = s_CfgUpdateAlpha; return 1; }
     if (SDL_strcasecmp(key, "mp_ltk_health") == 0) { *out = s_CfgMpLtkHealth; return 1; }
     if (SDL_strcasecmp(key, "mp_no_armor") == 0)   { *out = s_CfgMpNoArmor; return 1; }
     if (SDL_strcasecmp(key, "mp_friendly_fire") == 0) { *out = s_CfgMpFriendlyFire; return 1; }
@@ -2360,6 +2369,7 @@ static void videoWriteDefaultIni(void)
     fprintf(f, "setting_help=%d\n", s_CfgSettingHelp);
     fprintf(f, "mouse_auto_aim=%d\n", s_CfgMouseAutoAim);
     fprintf(f, "mute_unfocused=%d\n", s_CfgMuteUnfocused);
+    fprintf(f, "update_alpha=%d\n", s_CfgUpdateAlpha);
     fprintf(f, "mp_ltk_health=%d\n", s_CfgMpLtkHealth);
     fprintf(f, "mp_no_armor=%d\n", s_CfgMpNoArmor);
     fprintf(f, "mp_friendly_fire=%d\n", s_CfgMpFriendlyFire);
@@ -4860,12 +4870,17 @@ s32 videoInit(void)
 
     set.wapi = &gfx_sdl;
     set.rapi = &gfx_opengl_api;
-    {   /* "GoldeneyeMP - <branch> - Build <count>-<date>" (sysstubs.c) */
+    {   /* a release: "GoldeneyeMP v1.2.0"; a dev build:
+         * "GoldeneyeMP - <branch> - Build <count>-<date>" (sysstubs.c) */
         extern const char *portPlatformName(void);
         extern const char *portBuildString(void);
+        extern const char *portVersionString(void);
         static char title[128];
 
-        snprintf(title, sizeof(title), "GoldeneyeMP - %s - Build %s", portPlatformName(), portBuildString());
+        if (portVersionString()[0] != '\0')
+            snprintf(title, sizeof(title), "GoldeneyeMP %s", portVersionString());
+        else
+            snprintf(title, sizeof(title), "GoldeneyeMP - %s - Build %s", portPlatformName(), portBuildString());
         set.window_settings.title = title;
     }
     set.window_settings.width = (s_CfgWindowW > 0) ? s_CfgWindowW : 640;
