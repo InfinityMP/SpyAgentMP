@@ -1747,7 +1747,32 @@ void settingsTab(ImVec2 at, float w, float h)
         dl->AddText(fontUi, S(23), ImVec2(p.x + S(18), p.y + S(11)), on ? INK : hov ? INK : INK_DIM, name);
     }
     ImGui::EndGroup();
-    /* leaving the game: under the pages, asked first */
+    /* leaving the mission, or the game: under the pages, asked first */
+    if (gModel.canAbort)
+    {
+        static int abortAsk = -1;
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + h - S(96)));
+        if (plainButton("ABORT MISSION") && abortAsk < 0)
+        {
+            PopupDesc d;
+            d.title = "ABORT MISSION?";
+            d.text = "Back to the menus. This mission's progress is lost.";
+            d.buttons[0].label = "ABORT";
+            d.buttons[0].primary = true;
+            d.buttons[1].label = "CANCEL";
+            d.buttonCount = 2;
+            d.cancelButton = 1;
+            abortAsk = popup(d);
+        }
+        if (abortAsk >= 0)
+        {
+            const int a = result(abortAsk);
+            if (a == 0)
+                send(OV_CMD_ABORT);
+            if (a != -1)
+                abortAsk = -1;
+        }
+    }
     ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + h - S(48)));
     if (plainButton("QUIT GAME") && gQuitAsk < 0)
     {
@@ -2001,8 +2026,9 @@ extern "C" void ovUiRun(const OvSnapshot *snap, int *keepOpen)
             { ImGuiKey_GamepadFaceRight, (gPicking || gArenaPick || gWsetEdit || gMatchesUp) ? "BACK" : "CLOSE" },
             { ImGuiKey_GamepadL1, "TABS" },
         };
+        const int prompts = s.internet ? 3 : 2;   /* one tab: nothing to switch to */
         /* right to left: measure, then draw */
-        for (int i = (int) (sizeof(p) / sizeof(p[0])) - 1; i >= 0; i--)
+        for (int i = prompts - 1; i >= 0; i--)
         {
             const float pw = prompt(ImGui::GetForegroundDrawList(), ImVec2(-10000, -10000), p[i].k, p[i].t, gh);
             x -= pw + S(26);

@@ -647,7 +647,8 @@ bool tabStrip(const char *const *labels, int count, int *current, float width)
     const float h = S(52);
     const int before = *current;
 
-    if (!ImGui::IsAnyItemActive() && !capturing() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
+    const bool many = count > 1;   /* one tab: no LB / RB, nothing to switch */
+    if (many && !ImGui::IsAnyItemActive() && !capturing() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))
     {
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false) || ImGui::IsKeyPressed(ImGuiKey_Q, false) || (ImGui::IsKeyDown(ImGuiMod_Ctrl) && ImGui::IsKeyDown(ImGuiMod_Shift) && ImGui::IsKeyPressed(ImGuiKey_Tab, false)))
         {
@@ -660,10 +661,15 @@ bool tabStrip(const char *const *labels, int count, int *current, float width)
     }
 
     const float glyphH = S(30);
-    const float lbW = prompt(dl, ImVec2(at.x, at.y + (h - glyphH) * 0.5f), ImGuiKey_GamepadL1, nullptr, glyphH);
-    const float rbX = at.x + width - S(52);
-    prompt(dl, ImVec2(rbX, at.y + (h - glyphH) * 0.5f), ImGuiKey_GamepadR1, nullptr, glyphH);
-    const float x0 = at.x + lbW + S(20), x1 = rbX - S(20);
+    float x0 = at.x, x1 = at.x + width;
+    if (many)
+    {
+        const float lbW = prompt(dl, ImVec2(at.x, at.y + (h - glyphH) * 0.5f), ImGuiKey_GamepadL1, nullptr, glyphH);
+        const float rbX = at.x + width - S(52);
+        prompt(dl, ImVec2(rbX, at.y + (h - glyphH) * 0.5f), ImGuiKey_GamepadR1, nullptr, glyphH);
+        x0 = at.x + lbW + S(20);
+        x1 = rbX - S(20);
+    }
     const float tw = (x1 - x0) / (float) count;
     for (int i = 0; i < count; i++)
     {

@@ -26,6 +26,7 @@ static const char *const sPortConEnvNames[] = {
     "GE_ALLROOMS",
     "GE_ALWAYSCROSSHAIR",
     "GE_ANIM_ZERO",
+    "GE_ASSUMEFOCUS",
     "GE_AUTOBTN",
     "GE_AUTOBTN2",
     "GE_AUTOFIRE",

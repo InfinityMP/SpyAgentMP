@@ -294,6 +294,7 @@ static void build(int inStage, int inFrontMenus)
     memset(m, 0, sizeof(*m));
 
     m->gameCount = portMpOvDescribe(m->game, PORT_MPOV_ROWS, online);
+    m->canAbort = inStage && !portNetMatchActive();   /* online, LEAVE on ONLINE ends it */
     if (portNetMatchActive() || inStage)
     {
         snprintf(m->gameWhy, sizeof(m->gameWhy), "%s", "A MISSION IS UNDER WAY");
@@ -593,6 +594,14 @@ static void run(const OvCmd *c, int inStage)
         case OV_CMD_RES_KEEP:
             if (sResPrev >= 0 && !c->arg) portVideoResApply(sResPrev);
             sResPrev = -1;
+            break;
+        case OV_CMD_ABORT:
+            if (inStage && !portNetMatchActive())
+            {
+                extern void portWatchAbortMission(void);   /* options.c */
+                portWatchAbortMission();
+                portOverlayClose();
+            }
             break;
         case OV_CMD_BIND_DEV:
             portBindCaptureCancel();

@@ -1986,6 +1986,16 @@ void lvlTick(void)
         updateRoomStatusFlags();
 
 #ifndef TARGET_N64
+        { /* the overlay (port_overlay.h) in a mission: menu_init above only runs on
+           * the title stage, so its rows, ABORT MISSION and the changes it asks
+           * for are ticked here */
+            extern int portNetMatchActive(void);
+            extern void portOverlaySetSoloMission(int inSoloMission);
+            extern void portOverlayMenuTick(int inStage, int inFrontMenus);
+
+            portOverlaySetSoloMission(!portNetMatchActive());
+            portOverlayMenuTick(1, 0);
+        }
         { /* GE_INVIS=1: hold the Bond-invisible cheat flag every tick, so
            * observation runs see cameras in their idle sweep, not tracking the player. */
             extern char *getenv(const char *);

@@ -3725,7 +3725,13 @@ static int videoHasFocus(void)
 #ifdef GE_XBOX
     return 1;
 #else
-    return SDL_GetKeyboardFocus() != NULL;
+    static int assume = -1;
+    if (assume < 0)
+    {   /* GE_ASSUMEFOCUS: scripted tests post keys / mouse to a background window */
+        const char *e = getenv("GE_ASSUMEFOCUS");
+        assume = e != NULL && e[0] != '\0' && e[0] != '0';
+    }
+    return assume || SDL_GetKeyboardFocus() != NULL;
 #endif
 }
 
@@ -4556,6 +4562,16 @@ void videoGetPad(OSContPad *pad)
             if (!down)
             {
                 continue;
+            }
+            { /* watch (pause) menu up: a MOUSE-driven L / R (aim = right
+               * click) must not flip pages or the abort choice - the mouse
+               * layer owns those; the watch_prev/watch_next Port binds carry
+               * the trigger role (joy_port.c). Keyboard/pad L / R untouched. */
+                extern s32 g_portWatchMouseOpen;
+                if (viamouse && g_portWatchMouseOpen && (i == BIND_L || i == BIND_R))
+                {
+                    continue;
+                }
             }
             if (sBindInfo[i].mask != 0)
             {

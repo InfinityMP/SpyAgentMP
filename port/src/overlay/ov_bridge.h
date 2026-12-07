@@ -98,7 +98,8 @@ enum OvCmdType
     OV_CMD_PROF_SAVE,    /* text = the name to save the seat's settings as */
     OV_CMD_PROF_CLEAR,   /* the seat plays without one */
     OV_CMD_PROF_DELETE,  /* text = a profile's name */
-    OV_CMD_RES_KEEP      /* arg = 1: keep the resolution just picked; 0: go back */
+    OV_CMD_RES_KEEP,     /* arg = 1: keep the resolution just picked; 0: go back */
+    OV_CMD_ABORT         /* abort the mission (or the local match): back to the menus */
 };
 
 /* ---- the GAME / PLAYER / SETTINGS model (ov_model.c) ----------------------------------------- */
@@ -168,6 +169,7 @@ typedef struct OvModel
     int profCount;
     struct { char name[24]; int seat; } profiles[OV_PROFILES_MAX];   /* .seat: who has it, -1 = free */
     int resAsk;                          /* exclusive fullscreen changed mode: keep it? (goes back by itself) */
+    int canAbort;                        /* in a mission or a local match: ABORT MISSION */
 } OvModel;
 
 /* portraits, decoded once from the player's ROM (RGBA8, top row first) */

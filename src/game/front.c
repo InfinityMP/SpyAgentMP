@@ -9856,6 +9856,52 @@ static s32 portCheatOnPortTab(s32 cheat)
 }
 
 /* the overlay's SETTINGS > GAMEPLAY rows for them (port_mpoverlay.h) */
+/* Look-stick quick scroll for the watch's lists (options.c): this tick's steps
+ * from player 1's look stick (+ = down), one step on the first push, then a
+ * rate that grows with deflection (squared) up to ~36 entries a second in 60 Hz
+ * fields; the C-up/down that stick also makes is ignored while pushed
+ * (portMenuLookActive) to avoid double steps. */
+#define PORT_LOOK_DEAD 24
+s32 portMenuLookActive(void)
+{
+    extern s32 portInputPadLookYP1(void);   /* input_pc.c */
+    const s32 y = portInputPadLookYP1();
+
+    return y > PORT_LOOK_DEAD || y < -PORT_LOOK_DEAD;
+}
+
+s32 portMenuLookSteps(void)
+{
+    extern s32 portInputPadLookYP1(void);
+    extern f32 portTickDelta;               /* frametiming.c */
+    static f32 acc;
+    static s32 wasdir;
+    const s32 y = portInputPadLookYP1();
+    const s32 dir = (y > PORT_LOOK_DEAD) ? -1 : (y < -PORT_LOOK_DEAD) ? 1 : 0;   /* stick up = up the list */
+    f32 d;
+    s32 steps;
+
+    if (dir == 0)
+    {
+        acc = 0.0f;
+        wasdir = 0;
+        return 0;
+    }
+    if (dir != wasdir)
+    {
+        acc = 1.0f;   /* a flick is one step at once */
+        wasdir = dir;
+    }
+    else
+    {
+        d = (f32) ((y < 0 ? -y : y) - PORT_LOOK_DEAD) / (f32) (85 - PORT_LOOK_DEAD);
+        if (d > 1.0f) d = 1.0f;
+        acc += (0.04f + d * d * 0.56f) * portTickDelta;
+    }
+    steps = (s32) acc;
+    acc -= (f32) steps;
+    return steps * dir;
+}
 int portMpOvArenaCount(void)
 {
     return MP_STAGE_SELECTED_MAX;
@@ -11582,6 +11628,11 @@ void menu_init(void)
     { /* A mouse aim press (right button by default) acts as B, the "back",
        * in every frontend menu; pad and keyboard R are untouched. */
         extern s32 portMouseAimPressed(void);
+        extern s32 g_portWatchMouseOpen;
+        /* The watch's mouse layer mutes mouse-driven L/R while the watch is up;
+         * aborting a mission from the watch skipped the reset, leaving it muted
+         * in the frontend so mouse-back stopped working. */
+        g_portWatchMouseOpen = 0;
         if (portMouseAimPressed())
         {
             portJoyInjectPressed(PLAYER_1, B_BUTTON);
