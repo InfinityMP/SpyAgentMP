@@ -3703,6 +3703,8 @@ static u32 s_BindCapPrevMouse;
  * with a modifier that reaches SDL before the window goes */
 static SDL_Scancode s_BindCapPendingMod;
 
+extern int portOverlayCapturesInput(void);   /* overlay.cpp: the overlay takes the keyboard and mouse */
+
 static int videoBindCaptureRefused(SDL_Scancode sc)
 {
     /* F1 is not refused: it is the mouse_unlock default, an ordinary key (but
@@ -4292,9 +4294,12 @@ void videoGetPad(OSContPad *pad)
             sConWasOpen = conNow;
             sFocusWas = focusNow;
         }
-        kbmOnly = !portConIsOpen() && !s_BindCapArmed && !portBindCooldownActive()
+        kbmOnly = !portConIsOpen() && !portOverlayCapturesInput() && !s_BindCapArmed && !portBindCooldownActive()
                   && portInputP1KbmMuted() && portStageRunning() && portKbmControlsLive();
-        if (portConIsOpen() || (portInputP1KbmMuted() && portStageRunning() && portKbmControlsLive())
+        /* the overlay is up (port_overlay.h): the keyboard and mouse are its, as
+         * the console's - Q / E change its tabs, Enter picks, and none of it may
+         * reach the menus or the mission behind it */
+        if (portConIsOpen() || portOverlayCapturesInput() || (portInputP1KbmMuted() && portStageRunning() && portKbmControlsLive())
             || s_BindCapArmed || portBindCooldownActive())
         {
             /* Armed, or just finished: the keyboard belongs to the capture.
@@ -4388,7 +4393,7 @@ void videoGetPad(OSContPad *pad)
         }
 
         videoWheelDrain(); /* one EDGE per notch (helper above) */
-        if (portConIsOpen() || (portInputP1KbmMuted() && portStageRunning() && portKbmControlsLive()))
+        if (portConIsOpen() || portOverlayCapturesInput() || (portInputP1KbmMuted() && portStageRunning() && portKbmControlsLive()))
         {
             /* the notch is drained (never banked) but nothing sees it: the
              * wheel levels are what videoCodeDown reads for the WHEEL bind
