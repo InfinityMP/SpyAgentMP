@@ -235,6 +235,7 @@ docs/devnotes/
 
 # docs/: only the published notes are tracked; other local notes stay out
 /docs/*
+!/docs/screenshots/
 !/docs/port/
 /docs/port/*
 !/docs/port/abi-and-portability.md

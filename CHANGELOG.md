@@ -1,5 +1,20 @@
 # Changelog
 
+## GoldeneyeMP v1.0.0
+
+The first GoldeneyeMP release, built on Project Midas 1.0.2b (below).
+
+### New
+- Online multiplayer for two to four players: host a room or join one from the overlay's ONLINE tab. Online rooms are listed on a board anyone with the same version can join, with no port forwarding; LAN games and direct addresses work too.
+- Online rooms: a roster with READY / START MISSION, the host's match settings (scenario, arena, limits, weapons, teams and more) shown live to everyone, and chat.
+- Matches that end cleanly: if anyone leaves or drops, the match ends for everyone and all go back to the room. A late player's connection shows as WAITING FOR *name*. A crashed host's room leaves the board within about 30 seconds.
+- The overlay (`F1`, or `L3 + R3` / GUIDE on a controller): online play, your agent and every setting in one MI6 dossier, with full controller, keyboard and mouse support and an on-screen keyboard.
+- SETTINGS > BUTTONS: rebind keys and pad buttons, and save controller layouts.
+- Automatic updates: the game checks for new releases at start, and SETTINGS > UPDATES installs them (checksum-verified) and restarts. Stable and Alpha channels.
+- An invite to the Infinity Discord, where players meet for matches.
+
+### Fixed
+- The watch's inventory shows items at their proper size again.
 ## 1.0.2b
 
 ### New

@@ -6,16 +6,87 @@ GoldeneyeMP is a work-in-progress PC port of GE, built from the N64 decompilatio
 
 Part of [Infinity](https://github.com/InfinityMP): find players, get help and hear about releases first on the **[GoldeneyeMP Discord](https://discord.gg/RSKcUhEQvj)**. Don't ask for or share ROMs there.
 
+<p align="center">
+  <img src="docs/screenshots/dam.jpg" width="49%" alt="Dam, in widescreen at 1680x1050">
+  <img src="docs/screenshots/online-match.jpg" width="49%" alt="An online match in Temple">
+</p>
+<p align="center">
+  <img src="docs/screenshots/overlay-room.jpg" width="49%" alt="The overlay: an online room, its roster, the match settings and the chat">
+  <img src="docs/screenshots/overlay-settings.jpg" width="49%" alt="The overlay: SETTINGS">
+</p>
+
 ## AI Disclaimer
 
 Claude was used in the making of this project. If you don't agree with this, please do not download either the executables or the source.
 
+## Getting started
+
+1. Download `GoldeneyeMP-windows-x86.zip` from the [latest release](https://github.com/InfinityMP/GoldeneyeMP/releases/latest) and unzip it anywhere.
+2. Put your GE (USA) cart image (`.z64`, `.v64` or `.n64`, any file name) in the `Data` folder next to `GEMP.exe`. You can also drop it onto `GEMP.exe`, or name it in `gemp.ini` (`[data] rom=`). The game brings no game data of its own: everything is read from your cart.
+3. Run `GEMP.exe`.
+
+Linux has no release download yet; build it from source (below).
+
+From then on the game keeps itself up to date (see [Updates](#updates)).
+
+## The overlay
+
+Almost everything the port adds lives in one overlay, drawn over the game as an MI6 dossier:
+
+| Open / close it | |
+| --- | --- |
+| Keyboard | `F1` |
+| Controller | `L3 + R3` (both sticks pressed), or the GUIDE button. SETTINGS > CONTROLS > Overlay Button changes it to `BACK + START` or GUIDE only. |
+
+A toast in the corner shows the shortcut, in your device's buttons, a few seconds after the game starts. Inside the overlay:
+
+- **LB / RB** (`Q` / `E`) change tab: **ONLINE**, **PLAYER**, **SETTINGS**.
+- **LT / RT** (`Z` / `C`) change page in SETTINGS, and column in an online room.
+- **A** (`Enter`) selects, **B** (`Esc`) goes back or closes. A mouse works everywhere too.
+
+| Tab | What's there |
+| --- | --- |
+| ONLINE | Find, host and join online and LAN games; the room, its match settings and chat. The DISCORD button invites you to the community server. |
+| PLAYER | Your agent name, character, and how you aim and look. Profiles. |
+| SETTINGS | DISPLAY, GRAPHICS, AUDIO, CONTROLS, GAMEPLAY, HUD, UPDATES, BUTTONS (rebind keys and pad buttons) and CREDITS. Every row explains itself at the bottom of the page. QUIT GAME is at the bottom left. |
+
+Settings are saved as you change them, in `gemp.ini`.
+
 ## Playing
 
-1. Put your GE (USA) cart image in the `Data` folder next to the executable. See `Data/README.txt` for the accepted formats and other ways to point the game at it.
-2. Run `GEMP.exe` (Windows) or `GEMP` (Linux).
+<img src="docs/screenshots/menu.jpg" width="420" align="right" alt="The mode select">
 
-Files next to the executable:
+**Missions.** SELECT MISSION plays the campaign as on the cart, with the port's options (widescreen, field of view, mouse aim, high frame rates) in SETTINGS.
+
+**Multiplayer on one screen.** MULTIPLAYER > LOCAL is the cart's split-screen multiplayer, for up to four controllers.
+
+**Multiplayer online.** MULTIPLAYER > INTERNET opens the overlay's ONLINE tab:
+
+- **FIND** lists the open games: online rooms from everywhere, and games on your own network. Pick one to join, or type a host's address (`192.168.1.20`, or `host:port`) under DIRECT LINE.
+- **HOST** opens a room. Name it, and tick LIST IT ON THE ONLINE ROOM BOARD to let anyone find it. Without that, players on your network still see it, and anyone with your address can join.
+
+In a room, the roster is on the left, the match settings in the middle and the chat (COMMS) below. The host sets the scenario, arena, time and kill limits, weapons, teams and the rest, and everyone sees them change. Guests press **READY**; once everyone is ready, the host presses **START MISSION** (two to four agents).
+
+<br clear="right">
+
+How online play works:
+
+- **No server and no port forwarding.** Games connect directly to each other. For rooms on the online board, [Beholder](https://beholder.anarqz.dev) introduces the players to each other; after that the game traffic goes straight between them (through a relay only when two networks can't reach each other). LAN and direct-address games don't use Beholder at all. A direct-address host needs UDP port 27077 reachable (27077-27080 when several hosts share a machine).
+- **Same version only.** Players must run the same release; the board only lists rooms of your version. Keep the game updated.
+- **Everyone plays every tick together** (lockstep). If one player's connection stalls, the game waits for them and shows WAITING FOR *name* at the top of the screen.
+- **When anyone leaves or drops, the match ends for everyone** and all go back to the room, which stays open. The host can start a new match with whoever is left. LEAVE MATCH (SETTINGS, during a match) does the same on purpose.
+- **Leaving.** LEAVE (or CLOSE ROOM, for the host) leaves the room; backing out of MULTIPLAYER or quitting the game does too, with a notice. If the host's game crashes or loses its connection, the guests are told and the room disappears from the board within about 30 seconds.
+- Online rooms never show the host's address; a player who joins learns it, as in any peer-to-peer game.
+
+Online rooms need `beholder.dll` next to `GEMP.exe` (the release includes it). Without it, or with the environment variable `GE_BEHOLDER=0`, the game is LAN and direct address only.
+
+## Updates
+
+SETTINGS > UPDATES shows the version you have and the newest release. The game asks GitHub for new releases each time it starts; when one is out, a toast says so. INSTALL downloads it, checks it against the SHA-256 checksum GitHub publishes for it, and asks to restart: `GEMP-Updater.exe` then swaps the files and starts the game again. Your `gemp.ini`, saves and profiles are never touched.
+
+The Release Channel row picks **Stable** (`vX.Y.Z` releases) or **Alpha** (release candidates `vX.Y.Z-rcN` too, earlier and less tested). Updating installs itself on Windows only; elsewhere, download the release by hand.
+
+## Files
 
 | Path | What it is |
 | --- | --- |
@@ -36,10 +107,6 @@ Files next to the executable:
 | `GEMP-Updater.exe` | Windows. Installs updates: the game checks GitHub's releases at start (SETTINGS > UPDATES, Stable or Alpha channel), downloads the new zip, checks its SHA-256 against GitHub's, and this small program swaps the files in once the game closes, then starts it again. `gemp.ini` and `Data/` are never touched. Its log is `Data/Logs/updater.log`. |
 
 An older `midas.ini` (or `ge.ini`) is renamed to `gemp.ini` automatically on first run.
-
-### Online rooms
-
-With `beholder.dll` next to `GEMP.exe`, MULTIPLAYER > HOST also lists your game online, and JOIN shows the online rooms of the same game build next to the LAN lobbies. Joining an online room needs no address and no port forwarding: Beholder introduces the two games and they connect directly. Without the DLL, or with the environment variable `GE_BEHOLDER=0`, the game is LAN and ENTER ADDRESS only, as before. Online rooms never show the host's address; a player who joins learns it, as with any peer-to-peer game.
 
 ## Building
 
