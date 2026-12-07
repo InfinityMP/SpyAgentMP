@@ -2,6 +2,7 @@
  * port_netpolicy.c - leaving an online game (see port_netpolicy.h).
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <ultra64.h>
 #include <bondtypes.h>
 #include <bondconstants.h>
@@ -10,6 +11,8 @@
 #include "game/mpmenu.h"
 #include "port_net.h"
 #include "port_netpolicy.h"
+#include "port_mpentry.h"
+#include "port_overlay.h"
 
 extern void portConPrintf(s32 showmsg, const char *fmt, ...);   /* port_console.c: on screen */
 extern void portConLogf(const char *fmt, ...);                  /* port_console.c: the log */
@@ -17,6 +20,7 @@ extern void portConLogf(const char *fmt, ...);                  /* port_console.
 static struct
 {
     s32 backToMainMenu;   /* the room is gone: the menus return to the main menu */
+    s32 inMatch;          /* a match was played: the menus after it go back to the room */
 } s;
 
 /* The message itself: on screen (the console's line, drawn over every screen,
@@ -55,6 +59,22 @@ void portNetPolicyMenuTick(void)
             tellPlayers("%s left the room\n", nameOf(&n));
         }
     }
+#ifndef __EMSCRIPTEN__
+    if (s.inMatch && !portNetMatchActive())
+    {   /* the match is over (it ended, or someone left it): with the room still
+         * open, back to MULTIPLAYER > ONLINE, the room and its seats as they were */
+        s.inMatch = 0;
+        if (portNetInLobby() && !s.backToMainMenu)
+        {
+            portConLogf("ge: net: match over - back to MULTIPLAYER > ONLINE\n");
+            frontChangeMenu(MENU_MODE_SELECT, 0);
+            portMpEntryOpen();
+            portOverlaySetInternet(1);
+            portOverlayOpen(PORT_OVERLAY_TAB_ONLINE, -1);
+            return;
+        }
+    }
+#endif
     if (s.backToMainMenu && current_menu != MENU_MODE_SELECT)
     {
         s.backToMainMenu = 0;
@@ -84,13 +104,49 @@ static void leaveMatchToMainMenu(void)
     bossRunTitleStage();
 }
 
+/* someone (this machine too) left the match: it ends for everyone and the
+ * room stays - the menus take everybody back to MULTIPLAYER > ONLINE (front.c) */
+static s32 matchEnded(void)
+{
+    if (!portNetTakeMatchEnd())
+    {
+        return 0;
+    }
+    tellPlayers("%s\n", "The match was ended - back to the room");
+    bossRunTitleStage();
+    return 1;
+}
+
+/* boss.c, while a tick waits for a player's input: the one who left sends
+ * none, so the end must be read here too */
+void portNetPolicyStallTick(void)
+{
+    if (portNetMatchActive())
+    {
+        matchEnded();
+    }
+}
+
 void portNetPolicyStageTick(void)
 {
     PortNetNotice n;
 
-    if (!portNetMatchActive())
+    if (!portNetMatchActive() || matchEnded())
     {
         return;
+    }
+    s.inMatch = 1;
+    {   /* tests: GE_NETENDAFTER=<ticks> leaves the match after that many ticks */
+        static s32 after = -2, ticks;
+        if (after == -2)
+        {
+            const char *e = getenv("GE_NETENDAFTER");
+            after = (e != NULL) ? atoi(e) : -1;
+        }
+        if (after > 0 && ++ticks == after)
+        {
+            portNetEndMatch();
+        }
     }
     while (portNetPollNotice(&n))
     {

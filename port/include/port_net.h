@@ -51,6 +51,10 @@ void portNetHost(const char *lobbyName);
 void portNetJoin(const char *lobbyId);
 void portNetListLobbies(void);          /* results: portNetLobbyCount / portNetLobbyGet */
 void portNetLeave(void);
+/* what leaving MULTIPLAYER (or the game) does to the room, for the player:
+ * "Exiting multiplayer, server closed" (hosting), "..., left the server"
+ * (seated or joining), NULL with no room */
+const char *portNetExitMessage(void);
 
 s32  portNetIsHost(void);
 const char *portNetLobbyId(void);
@@ -108,6 +112,8 @@ s32  portNetMatchCapture(u8 *out, s32 cap);       /* front.c implements: pack th
 void portNetStageBegin(s32 stage);                /* boss.c, stage load */
 void portNetStageEnd(void);                       /* boss.c, stage unload */
 s32  portNetMatchActive(void);
+void portNetEndMatch(void);                       /* leave the match: it ends for all, the room stays */
+s32  portNetTakeMatchEnd(void);                    /* port_netpolicy.c: 1 once when the match was ended */
 s32  portNetTickReady(void);                      /* boss.c tick admission */
 
 /* per-player input for the tick being simulated (input_pc.c, bondview2.c) */

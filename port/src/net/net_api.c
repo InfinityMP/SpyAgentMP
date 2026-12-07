@@ -47,6 +47,14 @@ void portNetHost(const char *lobbyName) { netSessionHost(lobbyName); }
 void portNetJoin(const char *lobbyId)   { netSessionJoin(lobbyId); }
 void portNetListLobbies(void)           { netSessionList(); }
 void portNetLeave(void)                 { netSessionLeave(); }
+const char *portNetExitMessage(void)
+{
+    if (!portNetInLobby() && portNetState() != PORTNET_CONNECTING)
+    {
+        return NULL;
+    }
+    return portNetIsHost() ? "Exiting multiplayer, server closed" : "Exiting multiplayer, left the server";
+}
 s32  portNetIsHost(void)                { return netSessionIsHost(); }
 const char *portNetLobbyId(void)        { return netSessionLobbyId(); }
 const char *portNetLobbyName(void)      { return netSessionLobbyName(); }
@@ -145,6 +153,8 @@ s32  portNetTakeMatchStart(u8 *buf, s32 cap)     { return netMatchTakeStart(buf,
 void portNetStageBegin(s32 stage)                { netMatchStageBegin(stage); }
 void portNetStageEnd(void)                       { netMatchStageEnd(); }
 s32  portNetMatchActive(void)                    { return netMatchActive(); }
+void portNetEndMatch(void)                       { netMatchRequestEnd(); }
+s32  portNetTakeMatchEnd(void)                    { return netMatchTakeEnd(); }
 /* WAIT IN THE FRAME: an input that is a little late used to cost a whole retrace
  * (boss.c waits for the next one) and then a catch-up burst - a visible hitch.
  * Give it up to NET_TICK_WAIT_MS first. The browser only receives network

@@ -626,6 +626,8 @@ void bossMainloop(void)
                          * tick is here yet - wait for a later retrace (the pump
                          * in between yields to the browser and drains the
                          * network). net.c */
+                        extern void portNetPolicyStallTick(void);
+                        portNetPolicyStallTick();   /* the match was ended: leave even so (port_netpolicy.c) */
                     }
                     else if (portTickHwPace() &&
                              mainTickElapsed < (u32) portHwPaceFields() * (CYCLES_PER_FRAME - 6450U) - (INTERVAL_INTER_MATH - 3225U))

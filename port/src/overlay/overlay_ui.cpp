@@ -1788,12 +1788,14 @@ void settingsTab(ImVec2 at, float w, float h)
     {
         static int abortAsk = -1;
         ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + h - S(96)));
-        if (plainButton("ABORT MISSION") && abortAsk < 0)
+        const bool online = gModel.onlineMatch != 0;
+        if (plainButton(online ? "LEAVE MATCH" : "ABORT MISSION") && abortAsk < 0)
         {
             PopupDesc d;
-            d.title = "ABORT MISSION?";
-            d.text = "Back to the menus. This mission's progress is lost.";
-            d.buttons[0].label = "ABORT";
+            d.title = online ? "LEAVE THE MATCH?" : "ABORT MISSION?";
+            d.text = online ? "The match ends for everyone. All agents go back to the room, which stays open."
+                            : "Back to the menus. This mission's progress is lost.";
+            d.buttons[0].label = online ? "LEAVE" : "ABORT";
             d.buttons[0].primary = true;
             d.buttons[1].label = "CANCEL";
             d.buttonCount = 2;

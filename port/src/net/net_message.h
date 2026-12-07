@@ -19,6 +19,7 @@ enum NetMessageType
     NET_MSG_MEMBER_STATE  = 'M', /* net_session.c   any -> all     */
     NET_MSG_NAME          = 'P', /* net_session.c   any -> all     */
     NET_MSG_MATCH_START   = 'G', /* net_match.c     host -> all    */
+    NET_MSG_MATCH_END     = 'E', /* net_match.c     any -> all     */
     NET_MSG_FRAMES_RESEND = 'F', /* net_lockstep.c  any -> any     */
     NET_MSG_FRAMES_NACK   = 'N', /* net_lockstep.c  any -> any     */
     NET_MSG_STATE_HASH    = 'K', /* net_desync.c    any -> all     */

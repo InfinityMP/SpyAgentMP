@@ -294,7 +294,8 @@ static void build(int inStage, int inFrontMenus)
     memset(m, 0, sizeof(*m));
 
     m->gameCount = portMpOvDescribe(m->game, PORT_MPOV_ROWS, online);
-    m->canAbort = inStage && !portNetMatchActive();   /* online, LEAVE on ONLINE ends it */
+    m->canAbort = inStage;
+    m->onlineMatch = inStage && portNetMatchActive();   /* LEAVE MATCH: it ends for all, the room stays */
     if (portNetMatchActive() || inStage)
     {
         snprintf(m->gameWhy, sizeof(m->gameWhy), "%s", "A MISSION IS UNDER WAY");
@@ -596,7 +597,12 @@ static void run(const OvCmd *c, int inStage)
             sResPrev = -1;
             break;
         case OV_CMD_ABORT:
-            if (inStage && !portNetMatchActive())
+            if (inStage && portNetMatchActive())
+            {   /* online: the match ends for everyone, all go back to the room */
+                portNetEndMatch();
+                portOverlayClose();
+            }
+            else if (inStage)
             {
                 extern void portWatchAbortMission(void);   /* options.c */
                 portWatchAbortMission();

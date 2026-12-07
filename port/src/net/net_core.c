@@ -88,6 +88,9 @@ static void dispatch(s32 from, const u8 *data, s32 len)
         case NET_MSG_MATCH_START:
             netMatchOnMessage(from, &r);
             break;
+        case NET_MSG_MATCH_END:
+            netMatchOnEnd(from, &r);
+            break;
         case NET_MSG_FRAMES:
         case NET_MSG_FRAMES_RESEND:
         case NET_MSG_FRAMES_NACK:

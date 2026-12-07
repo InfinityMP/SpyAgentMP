@@ -25,6 +25,14 @@ static int sMpSetupPending;     /* LOCAL: front.c takes the game to Rare's multi
 static int sSoloMission;
 static int sOverlayEnvPage, sOverlayEnvTab;
 static volatile int sInternet;  /* MULTIPLAYER > INTERNET: the online tabs show */
+static double sQuitAt;          /* QUIT GAME with a room: the window closes once its notice was read */
+
+extern unsigned int SDL_GetTicks(void);   /* SDL2; SDL.h clashes with this file's headers */
+
+static double nowSeconds(void)
+{
+    return (double) SDL_GetTicks() / 1000.0;
+}
 
 /* overlay.cpp's SDL mutex: this file stays free of SDL's headers, which clash
  * with the game's freestanding C headers */
@@ -158,8 +166,21 @@ static void runCommand(const OvCmd *c)
             ovModelQueue(c);  /* game state: front.c's menu tick runs it, between frames */
             break;
         case OV_CMD_QUIT:
-            portRequestQuit();   /* video.c: the window closes, saves are flushed */
+        {   /* video.c closes the window and flushes the saves; a room closes
+             * first, and the player reads that before the window goes */
+            const char *told = portNetExitMessage();
+            if (told == NULL)
+            {
+                portRequestQuit();
+                break;
+            }
+            portNetLeave();
+            portOverlaySetInternet(0);
+            portOverlayClose();
+            portOverlayToast("", told, PORT_OVERLAY_TOP_RIGHT, 2.0f);
+            sQuitAt = nowSeconds() + 1.6;
             break;
+        }
         case OV_CMD_LOCAL:
             if (!portNetInLobby() && portNetState() != PORTNET_CONNECTING)
             {
@@ -182,6 +203,12 @@ void portOverlaySimTick(void)
     OvCmd cmds[OV_CMDS_MAX];
     int n, i;
     OvSnapshot snap;
+
+    if (sQuitAt > 0.0 && nowSeconds() >= sQuitAt)
+    {
+        sQuitAt = 0.0;
+        portRequestQuit();
+    }
 
     {   /* GE_OVERLAY=find|host[,ticks]: open it by itself (screenshots, scripted tests) */
         static int pending = -1;

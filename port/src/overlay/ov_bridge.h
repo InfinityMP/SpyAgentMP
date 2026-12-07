@@ -169,7 +169,8 @@ typedef struct OvModel
     int profCount;
     struct { char name[24]; int seat; } profiles[OV_PROFILES_MAX];   /* .seat: who has it, -1 = free */
     int resAsk;                          /* exclusive fullscreen changed mode: keep it? (goes back by itself) */
-    int canAbort;                        /* in a mission or a local match: ABORT MISSION */
+    int canAbort;                        /* in a mission or a match: ABORT MISSION / LEAVE MATCH */
+    int onlineMatch;                     /* ... and it is an online match: LEAVE MATCH ends it for all */
 } OvModel;
 
 /* portraits, decoded once from the player's ROM (RGBA8, top row first) */

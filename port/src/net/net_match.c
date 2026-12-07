@@ -3,6 +3,8 @@
  *
  * Message owned here (reliable, host -> all):
  *   NET_MSG_MATCH_START  u32 match, u64 seed, u16 length, length bytes of packed settings
+ * Reliable, any -> all:
+ *   NET_MSG_MATCH_END    u32 match: the sender left it, so it ends for everyone
  */
 #include <stdlib.h>
 #include <string.h>
@@ -36,6 +38,7 @@ static struct
     s32 startLength;     /* > 0: a start waiting for the menus */
     s32 armed;           /* the menus took it: begin at the match's stage load */
     s32 inputDelay;      /* ticks, from the host's start (0 = none yet) */
+    s32 endPending;      /* the match was ended (by us or a peer): its stage should go */
 } s;
 
 /* The host's pick, in match ticks (rounded up): MATCH_INPUT_DELAY_MS, or more
@@ -234,4 +237,40 @@ void netMatchStageEnd(void)
 s32 netMatchActive(void)
 {
     return netLockstepActive();
+}
+
+void netMatchRequestEnd(void)
+{
+    u8 buf[8];
+    NetWriter w;
+
+    if (!netLockstepActive())
+    {
+        return;
+    }
+    netWriterInit(&w, buf, sizeof(buf));
+    netWriteU8(&w, NET_MSG_MATCH_END);
+    netWriteU32(&w, s.matchId);
+    netCoreSend(0, NET_CH_RELIABLE, &w);
+    s.endPending = 1;
+    netLog("leaving match %u: it ends for everyone", s.matchId);
+}
+
+void netMatchOnEnd(s32 fromPeer, NetReader *r)
+{
+    const u32 matchId = netReadU32(r);
+
+    if (r->failed || matchId != s.matchId || !netLockstepActive())
+    {
+        return;   /* an old match's, or none running */
+    }
+    s.endPending = 1;
+    netLog("peer %d left match %u: it ends", (int) fromPeer, matchId);
+}
+
+s32 netMatchTakeEnd(void)
+{
+    const s32 e = s.endPending;
+    s.endPending = 0;
+    return e;
 }

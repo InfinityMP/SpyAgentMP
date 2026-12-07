@@ -9,6 +9,9 @@
  *                              then back to the room, alone).
  *   the host left / dropped    every guest is told, leaves the match at once
  *                              and returns to the main menu.
+ *   someone left the match     (LEAVE MATCH: portNetEndMatch) it ends for
+ *                              everyone; all go back to MULTIPLAYER > ONLINE,
+ *                              the room and its seats kept.
  *
  * Nobody waits on a player who is gone: the lockstep stops waiting the
  * moment the lobby says they left (net_lockstep.c).
@@ -23,5 +26,8 @@ void portNetPolicyMenuTick(void);
 
 /** Every tick of a stage being played (boss.c). */
 void portNetPolicyStageTick(void);
+
+/** boss.c, while a match tick waits for a player's input. */
+void portNetPolicyStallTick(void);
 
 #endif /* PORT_NETPOLICY_H */

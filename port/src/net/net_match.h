@@ -27,4 +27,9 @@ s32  netMatchActive(void);
 /** NET_MSG_MATCH_START */
 void netMatchOnMessage(s32 fromPeer, NetReader *r);
 
+/* someone leaves the match: it ends for everyone, the room stays (NET_MSG_MATCH_END) */
+void netMatchRequestEnd(void);
+s32  netMatchTakeEnd(void);   /* 1 once: this match was ended, leave its stage */
+void netMatchOnEnd(s32 fromPeer, NetReader *r);
+
 #endif /* NET_MATCH_H */
