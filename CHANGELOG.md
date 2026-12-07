@@ -1,5 +1,14 @@
 # Changelog
 
+## GoldeneyeMP v1.0.1
+
+### Fixed
+- Online matches between screens of different shapes (for example 16:10 and 16:9) no longer fall out of sync after the first off-centre shot. Everyone now plays at the narrowest screen shape in the room; wider screens show slim side bars.
+- Each player's own FOV is used for them on every machine, so a changed FOV no longer splits the match.
+- Weapon FOV is off in online matches (it moved where grenades and rockets launch from).
+- A desync is logged with what diverged (position, view, health, crosshair, weapons).
+
+v1.0.1 can't play online with v1.0.0: update to play.
 ## GoldeneyeMP v1.0.0
 
 The first GoldeneyeMP release, built on Project Midas 1.0.2b (below).
