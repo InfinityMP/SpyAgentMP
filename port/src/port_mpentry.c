@@ -487,7 +487,11 @@ PortMpEntryResult portMpEntryInterface(void)
                 playBack();
                 s.page = PAGE_CLOSED;
 #ifndef __EMSCRIPTEN__
-                portOverlaySetInternet(0);   /* a room still open keeps the tabs (portOverlayInternet) */
+                /* out of MULTIPLAYER: whatever room there was (hosted, joined or
+                 * still connecting) closes with it, and the player is told so */
+                portNetLeave();
+                portOverlaySetInternet(0);
+                portOverlayToast("", "Exiting multiplayer, server closed", PORT_OVERLAY_TOP_RIGHT, 4.0f);
 #endif
                 return PORT_MPENTRY_BACK;
             }
