@@ -17,6 +17,15 @@
  * frame is in for ("confirmed"); past that the tick waits, as lockstep did.
  * GE_ROLLBACK=0 turns prediction off: plain lockstep.
  *
+ * Keeping in step: guessing only stays shallow if every machine runs the same
+ * tick at the same moment. Each one measures, per other player, how far its
+ * tick is past the newest one that player's frames show (its "advantage":
+ * the gap between the clocks plus the one-way trip) and sends it at the end
+ * of NET_MSG_FRAMES (u8 count, count x s16 quarter ticks, by slot; older
+ * builds ignore the bytes). Mine minus theirs, halved, is how far ahead my
+ * clock really runs - the trip cancels out. The one ahead skips a tick now
+ * and then (one every LS_SKIP_EVERY at most) until the two are level.
+ *
  * Policy while waiting for a player's frame: ask again (NACK) every
  * LS_NACK_MS; if the player left the lobby, or nothing came for
  * LS_GIVE_UP_MS, they stand still from then on rather than hang the match.
@@ -34,8 +43,11 @@
 #define LS_NACK_MS     120.0
 #define LS_GIVE_UP_MS  15000.0
 #define LS_NOTICE_MS   1000.0
-#define LS_MAX_PACKET  (10 + LS_REDUNDANT * NET_FRAME_WIRE_BYTES)
+#define LS_MAX_PACKET  (10 + LS_REDUNDANT * NET_FRAME_WIRE_BYTES + 1 + 2 * NET_MAX_PLAYERS)
 #define LS_MAX_PREDICT 12   /* ticks run ahead of the confirmed one (200 ms) */
+#define LS_SYNC_EVERY  60   /* ticks between looks at the clocks */
+#define LS_SKIP_EVERY  4    /* ticks at least between two skipped ones */
+#define LS_SKIP_MAX    8    /* ticks skipped per look at most */
 
 static struct
 {
@@ -53,6 +65,16 @@ static struct
     s32 rollbackFrom;                           /* earliest tick run on a wrong guess, -1 = none */
     s32 finalSent;                              /* newest tick handed to onFinal */
     s32 epoch;                                  /* bumped by every netLockstepBegin */
+    /* keeping in step */
+    s32 newestFrom[NET_MAX_PLAYERS];            /* newest tick a real frame came for, -1 = none */
+    f32 mine[NET_MAX_PLAYERS];                  /* my advantage over each player, smoothed (ticks) */
+    f32 theirs[NET_MAX_PLAYERS];                /* each player's advantage over me, as they sent it */
+    s32 theirsKnown[NET_MAX_PLAYERS];
+    s32 nextSync;                               /* tick of the next look at the clocks */
+    s32 skipBudget;                             /* ticks still to skip */
+    s32 nextSkip;                               /* not before this tick */
+    s32 skipping;
+    f64 skipUntil;
     s32 dropped[NET_MAX_PLAYERS];               /* given up on: stands still */
     /* the wait for the next tick */
     s32 waitingTick;
@@ -159,6 +181,16 @@ static void writeFrames(NetWriter *w, u8 type, s32 first, s32 count)
     {
         netFrameWrite(w, &s.frames[s.cfg.localSlot][ringOf(first + k)]);
     }
+    if (type == NET_MSG_FRAMES)
+    {   /* my advantage over each slot, quarter ticks */
+        netWriteU8(w, (u8) s.cfg.players);
+        for (k = 0; k < s.cfg.players; k++)
+        {
+            f32 q = s.mine[k] * 4.0f;
+            q = (q > 32000.0f) ? 32000.0f : (q < -32000.0f) ? -32000.0f : q;
+            netWriteU16(w, (u16) (s16) ((q >= 0.0f) ? q + 0.5f : q - 0.5f));
+        }
+    }
 }
 
 static void readFrames(s32 fromPeer, NetReader *r)
@@ -185,6 +217,23 @@ static void readFrames(s32 fromPeer, NetReader *r)
         if (t > s.conf[slot] && t < s.tick + LS_RING - LS_MAX_PREDICT && !hasFrame(slot, t))
         {
             storeFrame(slot, t, &f);
+        }
+        if (t > s.newestFrom[slot] && t < s.tick + LS_RING)
+        {
+            s.newestFrom[slot] = t;
+        }
+    }
+    if (netReaderRemaining(r) >= 1)
+    {   /* their advantage over every slot: mine is mine */
+        const s32 n = netReadU8(r);
+        for (k = 0; k < n && k < NET_MAX_PLAYERS; k++)
+        {
+            const s16 q = (s16) netReadU16(r);
+            if (!r->failed && k == s.cfg.localSlot)
+            {
+                s.theirs[slot] = (f32) q / 4.0f;
+                s.theirsKnown[slot] = 1;
+            }
         }
     }
 }
@@ -258,7 +307,9 @@ void netLockstepBegin(const NetLockstepConfig *cfg)
     for (p = 0; p < NET_MAX_PLAYERS; p++)
     {
         s.conf[p] = -1;
+        s.newestFrom[p] = -1;
     }
+    s.nextSync = LS_SYNC_EVERY;
     /* nobody has sampled input for the first `delay` ticks: they are neutral */
     for (p = 0; p < s.cfg.players; p++)
     {
@@ -356,6 +407,26 @@ s32 netLockstepAdmit(void)
         }
     }
     reportFinal();
+    if (s.maxPredict > 0)
+    {
+        if (s.skipping)
+        {
+            if (now < s.skipUntil)
+            {
+                return 0;   /* this retrace runs no tick: the others catch up */
+            }
+            s.skipping = 0;
+        }
+        else if (s.skipBudget > 0 && s.tick >= s.nextSkip)
+        {
+            s.skipBudget--;
+            s.nextSkip = s.tick + LS_SKIP_EVERY;
+            s.skipping = 1;
+            s.skipUntil = now + 8.0;   /* past this retrace's wait, before the next */
+            s.stats.skipped++;
+            return 0;
+        }
+    }
     if (s.tick <= confirmedTick() + s.maxPredict)
     {
         return 1;   /* every frame is in, or near enough to guess the rest */
@@ -411,6 +482,41 @@ static void sendLocalFrames(s32 newest)
 }
 
 extern s32 portRollbackResimulating(void);   /* port/src/rollback/rollback.c */
+
+/* after running tick T for real: smooth my advantage over each player, and
+ * every LS_SYNC_EVERY ticks decide how many ticks to skip */
+static void keepInStep(s32 T)
+{
+    f32 ahead = 0.0f;
+    s32 p, known = 0;
+
+    for (p = 0; p < s.cfg.players; p++)
+    {
+        if (p != s.cfg.localSlot && s.newestFrom[p] >= 0 && !s.dropped[p])
+        {   /* their frame for t was made when they ran t - delay */
+            const f32 a = (f32) (T - (s.newestFrom[p] - s.cfg.inputDelay));
+            s.mine[p] += (a - s.mine[p]) * 0.1f;
+            if (s.theirsKnown[p])
+            {
+                const f32 d = (s.mine[p] - s.theirs[p]) * 0.5f;
+                if (!known || d > ahead)
+                {
+                    ahead = d;
+                }
+                known = 1;
+            }
+        }
+    }
+    s.stats.ahead = ahead;
+    if (T >= s.nextSync)
+    {
+        s.nextSync = T + LS_SYNC_EVERY;
+        if (known && s.maxPredict > 0 && ahead >= 1.0f)
+        {
+            s.skipBudget = (ahead > (f32) LS_SKIP_MAX) ? LS_SKIP_MAX : (s32) ahead;
+        }
+    }
+}
 
 s32 netLockstepPlayback(void *samples, s32 lastSample)
 {
@@ -495,6 +601,10 @@ s32 netLockstepPlayback(void *samples, s32 lastSample)
     }
     s.tick = T + 1;
     reportFinal();
+    if (!portRollbackResimulating())
+    {
+        keepInStep(T);
+    }
     if (s.tick == 60)
     {
         netLog("lockstep running (first second simulated)");

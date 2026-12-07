@@ -44,6 +44,8 @@ typedef struct NetLockstepStats
     s32 rollbacks;   /* wrong guesses put right */
     s32 rolledTicks; /* ticks run again for them */
     s32 deepest;     /* most ticks one rollback ran again */
+    s32 skipped;     /* ticks skipped to let the others catch up */
+    f32 ahead;       /* how far my clock runs ahead of the slowest player's (ticks) */
 } NetLockstepStats;
 
 void netLockstepBegin(const NetLockstepConfig *cfg);

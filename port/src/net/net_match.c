@@ -112,9 +112,9 @@ static void onTick(s32 tick)
     if (tick > 0 && (tick % 600) == 0 && !portRollbackResimulating())
     {   /* every 10 s: the health of the match */
         const NetLockstepStats st = netLockstepStats();
-        netLog("match tick %d | stalls %d | desyncs %d | dropped %d | guessed %d, rollbacks %d (%d ticks again, deepest %d)",
+        netLog("match tick %d | stalls %d | desyncs %d | dropped %d | guessed %d, rollbacks %d (%d ticks again, deepest %d) | ahead %.1f, skipped %d",
                (int) tick, (int) st.stalls, (int) netDesyncCount(), (int) st.dropped, (int) st.predicted,
-               (int) st.rollbacks, (int) st.rolledTicks, (int) st.deepest);
+               (int) st.rollbacks, (int) st.rolledTicks, (int) st.deepest, (double) st.ahead, (int) st.skipped);
     }
 }
 
