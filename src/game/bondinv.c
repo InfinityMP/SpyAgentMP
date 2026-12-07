@@ -1,6 +1,8 @@
 /* wasm-sigfix: true signatures for calls made without a prototype
- * (scripts/port/wasm_sigfix_plan.py; wasm-ld traps on mismatches) */
-#ifdef __wasm__
+ * (scripts/port/wasm_sigfix_plan.py; wasm-ld traps on mismatches). Every PC
+ * build needs them too: without a prototype these float getters are called as
+ * int ones, and the watch's inventory weapon got garbage offsets / rotations. */
+#if defined(__wasm__) || !defined(TARGET_N64)
 float get_depth_offset_solo_watch_menu_inventory_page_for_item(int);
 float get_depth_on_solo_watch_menu_page_for_item(int);
 float get_horizontal_offset_on_solo_watch_menu_for_item(int);
