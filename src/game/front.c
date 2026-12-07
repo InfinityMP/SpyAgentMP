@@ -8329,8 +8329,8 @@ static s32 portMpSetApplyText(char *text)
  * text. Every client - the host included - applies the same bytes through
  * portNetMatchStartNow, so all of them enter the same stage the same way;
  * net.c then seeds the RNGs and starts the lockstep at the stage load. */
-#define PORT_NETMATCH_VERSION 1
-#define PORT_NETMATCH_REGS    24
+#define PORT_NETMATCH_VERSION 2
+#define PORT_NETMATCH_REGS    29   /* 24: the room's screen shape, 25-28: each player's FOV (video.c portNetLockSet) */
 
 s32 portNetMatchCapture(u8 *out, s32 cap)
 {
@@ -8378,6 +8378,20 @@ s32 portNetMatchCapture(u8 *out, s32 cap)
         r[20 + i] = get_players_team_or_scenario_item_flag(i);
     }
     r[19] = aim_sight_adjustment;
+    {   /* what reaches the simulation from each machine's own setup: everyone
+         * plays at the narrowest screen in the room, each player at their FOV */
+        s32 narrowest = 0;
+        for (i = 0; i < MAX_PLAYER_COUNT; i++)
+        {
+            const s32 screen = portMpLobbyMemberInt(i, "screen", 0);
+            if (i < selected_num_players && screen >= 1000 && (narrowest == 0 || screen < narrowest))
+            {
+                narrowest = screen;
+            }
+            r[25 + i] = portMpLobbyMemberInt(i, "fov", 6000);
+        }
+        r[24] = (narrowest > 0) ? narrowest : 1333;
+    }
     memcpy(out, r, sizeof(r));
     len = portMpSetBuildText("online", (char *) out + sizeof(r), cap - (s32) sizeof(r) - 1);
     if (len < 0)
@@ -8432,8 +8446,14 @@ static void portNetMatchStartNow(const u8 *in, s32 n)
         set_players_team_or_scenario_item_flag(i, r[20 + i]);
     }
     aim_sight_adjustment = r[19];
+    {
+        extern void portNetLockSet(s32 aspectMilli, const s32 *fovCenti);   /* video.c */
+        portNetLockSet(r[24], &r[25]);
+    }
     printf("ge: net: starting the match: %d players, stage %d (setup %d), scenario %d\n",
            (int) selected_num_players, (int) selected_stage, (int) MP_stage_selected, (int) scenario);
+    printf("ge: net: everyone plays at %d.%03d:1, FOV %d / %d / %d / %d\n", (int) (r[24] / 1000), (int) (r[24] % 1000),
+           (int) (r[25] / 100), (int) (r[26] / 100), (int) (r[27] / 100), (int) (r[28] / 100));
     briefingpage = -1;
     frontChangeMenu(MENU_RUN_STAGE, 1);
 }

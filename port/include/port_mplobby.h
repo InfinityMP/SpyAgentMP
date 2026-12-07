@@ -50,6 +50,10 @@ s32  portMpLobbyLocalPlayer(void);
  *  online, pad 0 for this machine's player and none (-1) for anyone else. */
 s32  portMpLobbyPlayerPad(s32 player);
 
+/** A member's published number ("fov" x100, "screen" width/height x1000), or
+ *  this machine's own for its own slot; `fallback` when there is none. */
+s32  portMpLobbyMemberInt(s32 slot, const char *key, s32 fallback);
+
 /* front.c: the match settings as text, and back (Load / Save Settings' format) */
 s32  portMpSettingsCapture(char *text, s32 cap);
 void portMpSettingsApply(char *text);

@@ -52,4 +52,12 @@ s32  netGameSampleRingSize(void);
 /** Fingerprint of the simulation state, compared between machines. */
 u32  netGameFingerprint(s32 players);
 
+/** The fingerprint in parts, so a mismatch says WHAT diverged: part 0 is the
+ *  RNG, then NET_GAME_PLAYER_PARTS per player (position, view, health and
+ *  armour, crosshair, weapons and ammo). Returns the part count. */
+#define NET_GAME_PLAYER_PARTS 5
+#define NET_GAME_MAX_PARTS    (1 + 4 * NET_GAME_PLAYER_PARTS)
+s32  netGameFingerprintParts(s32 players, u32 *parts);
+const char *netGamePartName(s32 part);
+
 #endif /* NET_GAME_H */

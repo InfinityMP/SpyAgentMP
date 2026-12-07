@@ -7,6 +7,7 @@
  * (frametiming.c). On top of the N64 pad, the port's own inputs are carried in
  * the frame and read per player (input_pc.c, bondview2.c, joy_port.c).
  */
+#include <stdio.h>
 #include <string.h>
 #include "net_game.h"
 #include "bondtypes.h"
@@ -31,6 +32,7 @@ extern f32 portInputMouseAimScale(void);
 extern void portJoyPortNetBegin(s32 on);                    /* joy_port.c */
 extern void portJoyPortNetSampleLocal(s32 player, u32 *held, u32 *pressed, u16 *opts);
 extern void portJoyPortNetSet(s32 pad, u32 held, u32 pressed, u16 opts);
+extern void portNetLockClear(void);                         /* video.c */
 
 #define CONTDATA_PLAYBACK 1   /* joy.c: the controller data the game reads during playback */
 #define CONTDATA_REGULAR  0
@@ -81,6 +83,10 @@ void netGameRemovePlayback(void)
 void netGameActionsNetMode(s32 on)
 {
     portJoyPortNetBegin(on);
+    if (!on)
+    {
+        portNetLockClear();   /* the match's screen shape and FOVs end with it */
+    }
 }
 
 /* ---- per tick ----------------------------------------------------------------------- */
@@ -135,29 +141,75 @@ s32 netGameSampleRingSize(void)
     return CONTSAMPLE_LEN;
 }
 
-/* FNV-1a over the main RNG and every player's position: any divergence in
- * the simulation shows up here within a few ticks */
-u32 netGameFingerprint(s32 players)
+static u32 fnv(u32 h, const void *p, s32 n)
 {
-    u32 h = 2166136261u;
-    const u8 *b = (const u8 *) &g_randomSeed;
-    s32 i, k;
+    const u8 *b = (const u8 *) p;
+    s32 k;
 
-    for (k = 0; k < (s32) sizeof(g_randomSeed); k++)
+    for (k = 0; k < n; k++)
     {
         h = (h ^ b[k]) * 16777619u;
     }
+    return h;
+}
+
+#define FNV0 2166136261u
+
+/* FNV-1a over the main RNG and, per player, what a divergence touches first:
+ * any split in the simulation shows up here within a few ticks, and the part
+ * that differs says where to look */
+s32 netGameFingerprintParts(s32 players, u32 *parts)
+{
+    s32 i, n = 0;
+
+    parts[n++] = fnv(FNV0, &g_randomSeed, sizeof(g_randomSeed));
     for (i = 0; i < players && i < 4; i++)
     {
         const struct player *pl = g_playerPointers[i];
-        if (pl != NULL && pl->prop != NULL)
+        u32 pos = FNV0, view = FNV0, life = FNV0, aim = FNV0, arms = FNV0;
+
+        if (pl != NULL)
         {
-            const u8 *q = (const u8 *) &pl->prop->pos;
-            for (k = 0; k < (s32) sizeof(pl->prop->pos); k++)
+            if (pl->prop != NULL)
             {
-                h = (h ^ q[k]) * 16777619u;
+                pos = fnv(pos, &pl->prop->pos, sizeof(pl->prop->pos));
             }
+            view = fnv(view, &pl->vv_theta, sizeof(pl->vv_theta));
+            view = fnv(view, &pl->vv_verta, sizeof(pl->vv_verta));
+            life = fnv(life, &pl->bondhealth, sizeof(pl->bondhealth));
+            life = fnv(life, &pl->bondarmour, sizeof(pl->bondarmour));
+            aim = fnv(aim, &pl->crosshair_angle, sizeof(pl->crosshair_angle));
+            arms = fnv(arms, &pl->hands[0].weaponnum, sizeof(pl->hands[0].weaponnum));
+            arms = fnv(arms, &pl->hands[1].weaponnum, sizeof(pl->hands[1].weaponnum));
+            arms = fnv(arms, pl->ammoheldarr, sizeof(pl->ammoheldarr));
         }
+        parts[n++] = pos;
+        parts[n++] = view;
+        parts[n++] = life;
+        parts[n++] = aim;
+        parts[n++] = arms;
     }
-    return h;
+    return n;
+}
+
+const char *netGamePartName(s32 part)
+{
+    static const char *const kNames[NET_GAME_PLAYER_PARTS] = { "position", "view", "health", "crosshair", "weapons" };
+    static char buf[32];
+
+    if (part == 0)
+    {
+        return "rng";
+    }
+    part--;
+    snprintf(buf, sizeof(buf), "P%d %s", (int) (part / NET_GAME_PLAYER_PARTS) + 1, kNames[part % NET_GAME_PLAYER_PARTS]);
+    return buf;
+}
+
+u32 netGameFingerprint(s32 players)
+{
+    u32 parts[NET_GAME_MAX_PARTS];
+    const s32 n = netGameFingerprintParts(players, parts);
+
+    return fnv(FNV0, parts, n * (s32) sizeof(u32));
 }

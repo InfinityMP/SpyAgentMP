@@ -338,10 +338,83 @@ static int videoPlayerOptIndex(const char *key)
  * models compensate in gunRenderFirstPersonGunModels so they keep their
  * vanilla-FOV proportions. Weak 60.0 fallback for headless builds lives in
  * libultra_shim.c.
+ *
+ * ONLINE, the FOV and the picture's shape reach the simulation (turn and aim
+ * speed, zoom bounds, the crosshair's unprojection that aims every shot), so
+ * every machine must use the same values or the lockstep splits (a 16:10 and
+ * a 16:9 screen desynced on the first off-centre shot). The host's match start
+ * carries them (front.c portNetMatchCapture): each player's own FOV, used for
+ * that player on every machine, and the narrowest screen shape in the room,
+ * which every machine plays at (a wider window gets side bars).
  */
-f32 portFovDefault(void)
+static s32 s_NetLockOn;
+static f32 s_NetLockAspect;         /* width / height every machine plays at */
+static f32 s_NetLockFov[4];
+
+void portNetLockSet(s32 aspectMilli, const s32 *fovCenti)
+{
+    s32 i;
+
+    s_NetLockAspect = (aspectMilli >= 1000 && aspectMilli <= 4000) ? (f32) aspectMilli / 1000.0f : 4.0f / 3.0f;
+    for (i = 0; i < 4; i++)
+    {
+        const f32 f = (f32) fovCenti[i] / 100.0f;
+        s_NetLockFov[i] = (f >= 40.0f && f <= 120.0f) ? f : 60.0f;
+    }
+    s_NetLockOn = 1;
+}
+
+void portNetLockClear(void)
+{
+    s_NetLockOn = 0;
+}
+
+static s32 videoNetLock(void)
+{
+    extern s32 portNetInLobby(void);
+
+    return s_NetLockOn && portNetInLobby();
+}
+
+/** This machine's own FOV, whatever a match locks (what it publishes) */
+f32 portFovLocal(void)
 {
     return s_CfgFov;
+}
+
+/** The picture shape this machine would play at, x1000: what it publishes to
+ *  the room, so the host can pick a shape every screen can show */
+s32 portScreenAspectMilli(void)
+{
+    extern uint32_t gfx_real_window_width;
+    const f32 w = (f32) ((gfx_real_window_width != 0) ? gfx_real_window_width : gfx_current_window_dimensions.width);
+    const f32 h = (f32) gfx_current_window_dimensions.height;
+    s32 m;
+
+    if (!s_CfgWidescreen || s_CfgWidescreen == 2 || s_CfgMpPillarbox || h <= 0.0f)
+    {
+        return 1333;
+    }
+    m = (s32) (w * 1000.0f / h);
+    return (m < 1333) ? 1333 : (m > 4000) ? 4000 : m;
+}
+
+f32 portFovForPlayer(s32 player)
+{
+    return videoNetLock() ? s_NetLockFov[player & 3] : s_CfgFov;
+}
+
+f32 portFovDefault(void)
+{
+    extern s32 get_cur_playernum(void);
+
+    return videoNetLock() ? s_NetLockFov[get_cur_playernum() & 3] : s_CfgFov;
+}
+
+/** gfx_pc.cpp: the width / height a pillarboxed frame is cut to */
+f32 portPillarboxAspect(void)
+{
+    return videoNetLock() ? s_NetLockAspect : 4.0f / 3.0f;
 }
 
 /* hfov <-> vfov. The C library's own tan / atan, declared here: the tree's
@@ -399,7 +472,9 @@ s32 portArmorHud(void)
 /** [display] weapon_fov: gunfire.c gunWeaponFovY draws the gun at the default FOV, not the view's */
 s32 portWeaponFov(void)
 {
-    return s_CfgWeaponFov;
+    /* not online: thrown items, grenades and rockets leave from where the gun
+     * is DRAWN (gunfire.c), so a local look would move them on one machine */
+    return s_CfgWeaponFov && !videoNetLock();
 }
 
 /** The console's own 2D space (port_console.c, gfx_pc.cpp G_CONSOLE2D_EXT): 480
@@ -552,7 +627,7 @@ void portSetScenePillar(s32 on)
 s32 portPillarboxFrame(void)
 {
     return s_CfgWidescreen == 2   /* Widescreen 4:3: every frame */
-        || (s_CfgMpPillarbox && s_ScenePillar && ((s_FrameNum - s_ScenePillarFrame) <= 2));
+        || ((s_CfgMpPillarbox || videoNetLock()) && s_ScenePillar && ((s_FrameNum - s_ScenePillarFrame) <= 2));
 }
 
 /* the mouse is in REAL window pixels; a pillarbox narrows the logical window
@@ -678,6 +753,11 @@ f32 portWideFactor(void)
 {
     f32 f;
 
+    if (videoNetLock())
+    {   /* online: the room's shape, whatever this window is (portNetLockSet) */
+        f = s_NetLockAspect * 0.75f;
+        return (f < 1.0f) ? 1.0f : f;
+    }
     if (!s_CfgWidescreen || !s_VideoInitDone || gfx_current_window_dimensions.height <= 0
         || portPillarboxFrame())   /* a pillarboxed frame IS a 4:3 window */
     {

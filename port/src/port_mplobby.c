@@ -15,6 +15,9 @@
 #include "port_mplobby.h"
 #include "port_net.h"
 
+extern f32 portFovLocal(void);           /* video.c */
+extern s32 portScreenAspectMilli(void);  /* video.c */
+
 extern void init_mp_options_for_scenario(s32 numplayers);   /* front.c */
 extern const char *portProfileActive(s32 player);           /* port_profiles.c: "" = none */
 extern s32 selected_num_players;
@@ -101,11 +104,42 @@ static void publishOwnChoices(void)
     {
         return;
     }
-    len = snprintf(text, sizeof(text), "char=%d\n", (int) player_char[me]);
+    /* fov and screen: the host packs them into the match start, which every
+     * machine must simulate alike (video.c portNetLockSet) */
+    len = snprintf(text, sizeof(text), "char=%d\nfov=%d\nscreen=%d\n", (int) player_char[me],
+                   (int) (portFovLocal() * 100.0f + 0.5f), (int) portScreenAspectMilli());
     if (len > 0 && len < (s32) sizeof(text))
     {
         portNetPublishMemberState((const u8 *) text, len);   /* sent only when it changed */
     }
+}
+
+/** A member's published number (fov, screen), or this machine's own for
+ *  its own slot; `fallback` when they published none. */
+s32 portMpLobbyMemberInt(s32 slot, const char *key, s32 fallback)
+{
+    char text[MEMBER_TEXT_MAX];
+    char pat[24];
+    const u8 *data;
+    const char *at;
+    s32 len, v;
+
+    if (slot == portMpLobbyLocalPlayer())
+    {
+        if (strcmp(key, "fov") == 0)    return (s32) (portFovLocal() * 100.0f + 0.5f);
+        if (strcmp(key, "screen") == 0) return portScreenAspectMilli();
+        return fallback;
+    }
+    data = portNetMemberState(slot, &len);
+    if (data == NULL || len <= 0 || len >= (s32) sizeof(text))
+    {
+        return fallback;
+    }
+    memcpy(text, data, (size_t) len);
+    text[len] = '\0';
+    snprintf(pat, sizeof(pat), "%s=", key);
+    at = strstr(text, pat);
+    return (at != NULL && sscanf(at + strlen(pat), "%d", &v) == 1) ? v : fallback;
 }
 
 /* one member's published choices, into their slot */

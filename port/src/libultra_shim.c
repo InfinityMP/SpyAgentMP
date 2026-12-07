@@ -822,6 +822,27 @@ __attribute__((weak)) f32 portFovDefault(void)
 {
     return 60.0f;
 }
+/* video.c's online lock (portNetLockSet): a headless build has no screen */
+__attribute__((weak)) void portNetLockSet(s32 aspectMilli, const s32 *fovCenti)
+{
+    (void) aspectMilli;
+    (void) fovCenti;
+}
+__attribute__((weak)) void portNetLockClear(void)
+{
+}
+__attribute__((weak)) f32 portFovLocal(void)
+{
+    return 60.0f;
+}
+__attribute__((weak)) s32 portScreenAspectMilli(void)
+{
+    return 1333;
+}__attribute__((weak)) f32 portFovForPlayer(s32 player)
+{
+    (void) player;
+    return 60.0f;
+}
 
 /* ==== time =============================================================== */
 

@@ -401,8 +401,8 @@ void initBONDdataforPlayer(s32 player_num)
     g_playerPointers[player_num]->syncoffset = 0;
     g_playerPointers[player_num]->field_107C = 0.0f;
     g_playerPointers[player_num]->field_1080 = 0.0f;
-    g_playerPointers[player_num]->sniper_zoom = GE_DEFAULT_FOV;
-    g_playerPointers[player_num]->camera_zoom = GE_DEFAULT_FOV;
+    g_playerPointers[player_num]->sniper_zoom = GE_DEFAULT_FOV_FOR(player_num);
+    g_playerPointers[player_num]->camera_zoom = GE_DEFAULT_FOV_FOR(player_num);
     g_playerPointers[player_num]->curRoomIndex = -1;
     g_playerPointers[player_num]->c_screenwidth = 320.0f;
     g_playerPointers[player_num]->c_screenheight = DEFAULT_C_SCREENHEIGHT;
@@ -442,10 +442,10 @@ void initBONDdataforPlayer(s32 player_num)
     g_playerPointers[player_num]->bloodImgIdx = 0;
     g_playerPointers[player_num]->zoomintime = 0.0f;
     g_playerPointers[player_num]->zoomintimemax = 0.0f;
-    g_playerPointers[player_num]->zoominfovy = GE_DEFAULT_FOV;
-    g_playerPointers[player_num]->zoominfovyold = GE_DEFAULT_FOV;
-    g_playerPointers[player_num]->zoominfovynew = GE_DEFAULT_FOV;
-    g_playerPointers[player_num]->fovy = GE_DEFAULT_FOV;
+    g_playerPointers[player_num]->zoominfovy = GE_DEFAULT_FOV_FOR(player_num);
+    g_playerPointers[player_num]->zoominfovyold = GE_DEFAULT_FOV_FOR(player_num);
+    g_playerPointers[player_num]->zoominfovynew = GE_DEFAULT_FOV_FOR(player_num);
+    g_playerPointers[player_num]->fovy = GE_DEFAULT_FOV_FOR(player_num);
     g_playerPointers[player_num]->aspect = DEFAULT_ASPECT;
     g_playerPointers[player_num]->hudmessoff = FALSE;
     g_playerPointers[player_num]->bondmesscnt = -1;

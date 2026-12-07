@@ -7684,6 +7684,7 @@ extern "C" struct GfxRenderingAPI* gfx_get_current_rendering_api(void) {
 }
 
 extern "C" int portPillarboxFrame(void);   /* video.c */
+extern "C" float portPillarboxAspect(void); /* video.c: 4:3, or an online room's shape */
 extern int g_GfxPresentX, g_GfxPresentW;    /* gfx_opengl.cpp: the window rect a present lands in, 0 width = all */
 extern "C" uint32_t gfx_real_window_width;  /* the real window width while a pillarbox narrows the logical one (video.c mouse maps) */
 uint32_t gfx_real_window_width = 0;
@@ -7706,7 +7707,7 @@ extern "C" void gfx_start_frame(void) {
     gfx_current_window_dimensions.aspect_ratio = (float)gfx_current_window_dimensions.width / gfx_current_window_dimensions.height;
 
     /* Pillarbox (video.c portPillarboxFrame): the frame is laid out in a
-     * centred 4:3 of the window, so the logical window shrinks to it, the game
+     * centred 4:3 of the window (an online room's shape, portPillarboxAspect), so the logical window shrinks to it, the game
      * viewport is offset into the middle (gfx_adjust_viewport_or_scissor), the
      * window framebuffer keeps its real size (its clear blacks the sides), and
      * presents land in the same rect (g_GfxPresentX/W). */
@@ -7715,7 +7716,7 @@ extern "C" void gfx_start_frame(void) {
     g_GfxPresentW = 0;
     gfx_real_window_width = gfx_current_window_dimensions.width;
     if (portPillarboxFrame()) {
-        const uint32_t w43 = (uint32_t) std::lround((float) gfx_current_window_dimensions.height * 4.0f / 3.0f) & ~1u;
+        const uint32_t w43 = (uint32_t) std::lround((float) gfx_current_window_dimensions.height * portPillarboxAspect()) & ~1u;
 
         if (w43 >= 4 && w43 + 2 <= gfx_current_window_dimensions.width) {
             const uint32_t x0 = (gfx_current_window_dimensions.width - w43) / 2;

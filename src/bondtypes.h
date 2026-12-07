@@ -32,9 +32,12 @@
 /* PC: the 3D field of view from gemp.ini ([display] fov=40..120, default 60), used
  * everywhere the game assumed a fixed 60 degrees so zoom and aim speed follow it. */
 extern f32 portFovDefault(void);
+extern f32 portFovForPlayer(s32 player);   /* online: that player's own FOV on every machine */
 #define GE_DEFAULT_FOV portFovDefault()
+#define GE_DEFAULT_FOV_FOR(player) portFovForPlayer(player)
 #else
 #define GE_DEFAULT_FOV 60.0f
+#define GE_DEFAULT_FOV_FOR(player) 60.0f
 #endif
 #ifndef AIPARSE
     #ifdef TARGET_N64
