@@ -212,6 +212,22 @@ void netGameDescribe(s32 players, char *out, s32 cap)
     }
 }
 
+/* the status line's feel check (net_match.c): where this machine's own
+ * player faces and stands as the tick starts - what the last frame showed */
+s32 netGameLocalView(s32 player, f32 *theta, f32 *x, f32 *z)
+{
+    const struct player *pl = (player >= 0 && player < 4) ? g_playerPointers[player] : NULL;
+
+    if (pl == NULL || pl->prop == NULL)
+    {
+        return 0;
+    }
+    *theta = pl->vv_theta;
+    *x = pl->prop->pos.f[0];
+    *z = pl->prop->pos.f[2];
+    return 1;
+}
+
 const char *netGamePartName(s32 part)
 {
     static const char *const kNames[NET_GAME_PLAYER_PARTS] = { "position", "view", "health", "crosshair", "weapons" };

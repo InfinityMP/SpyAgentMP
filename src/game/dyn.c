@@ -76,6 +76,14 @@ extern s32 portNetMatchActive(void);
 
 void portDynHoles(void (*hole)(void *p, u32 n))
 {
+    /* the ring's cursor turns once per frame drawn, not per tick: a rollback
+     * that put it back would build the next frames in slots the render thread
+     * drew moments ago */
+    hole(&sRingAt, sizeof(sRingAt));
+    hole(&sRing, sizeof(sRing));
+    hole(&sRingCap, sizeof(sRingCap));
+    hole(&sRingGfx, sizeof(sRingGfx));
+    hole(&sRingVtx, sizeof(sRingVtx));
     if (sOwnGfx[0] != NULL)
     {
         hole(sOwnGfx[0], (u32) (sOwnGfx[2] - sOwnGfx[0]));

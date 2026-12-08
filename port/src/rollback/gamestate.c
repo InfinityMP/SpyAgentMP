@@ -76,6 +76,16 @@ static void addHole(void *p, u32 n)
         sHoles[sHoleCount].n = n;
         sHoleCount++;
     }
+    else if (p != NULL && n > 0)
+    {   /* a hole left out is memory a rollback would put back: say so once */
+        static s32 told;
+        if (!told)
+        {
+            told = 1;
+            printf("ge: gamestate: more than %d holes - raise GS_MAX_HOLES (rollback would restore what it must not)\n",
+                   GS_MAX_HOLES);
+        }
+    }
 }
 
 static void findHoles(void)

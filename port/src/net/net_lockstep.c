@@ -63,6 +63,7 @@ static struct
     s32 conf[NET_MAX_PLAYERS];                  /* every real frame up to here is in */
     s32 maxPredict;                             /* 0 = plain lockstep */
     s32 chaos;                                  /* GE_RBCHAOS: guess wrong on purpose */
+    s32 chaosLook;                              /* GE_RBCHAOSLOOK: the mouse as well */
     s32 rollbackFrom;                           /* earliest tick run on a wrong guess, -1 = none */
     s32 finalSent;                              /* newest tick handed to onFinal */
     s32 epoch;                                  /* bumped by every netLockstepBegin */
@@ -306,6 +307,8 @@ void netLockstepBegin(const NetLockstepConfig *cfg)
         s.maxPredict = (e != NULL && e[0] == '0') ? 0 : LS_MAX_PREDICT;
         e = getenv("GE_RBCHAOS");
         s.chaos = (e != NULL) ? (s32) strtol(e, NULL, 0) : 0;
+        e = getenv("GE_RBCHAOSLOOK");
+        s.chaosLook = (e != NULL && e[0] != '0');
     }
     for (p = 0; p < NET_MAX_PLAYERS; p++)
     {
@@ -573,6 +576,14 @@ s32 netLockstepPlayback(void *samples, s32 lastSample)
             {
                 guess = s.frames[p][ringOf(s.conf[p])];
                 guess.actionsPressed = 0;
+                /* mouse look is a movement per tick, not a held level: held, it
+                 * turned the player on by the same amount every guessed tick
+                 * (6-12 of them across the Atlantic), and every correction
+                 * snapped them back */
+                guess.lookX = 0.0f;
+                guess.lookY = 0.0f;
+                guess.yaw = 0.0f;
+                guess.pitch = 0.0f;
             }
             else
             {
@@ -588,6 +599,13 @@ s32 netLockstepPlayback(void *samples, s32 lastSample)
                 }
                 guess.stickX = (s8) (h >> 3);
                 guess.stickY = (s8) (h >> 11);
+                if (s.chaosLook)
+                {   /* GE_RBCHAOSLOOK=1: the mouse too */
+                    guess.lookX = (f32) (s8) (h >> 15) * 0.25f;
+                    guess.lookY = (f32) (s8) (h >> 19) * 0.25f;
+                    guess.yaw = (f32) (s8) (h >> 15) * 0.05f;
+                    guess.pitch = (f32) (s8) (h >> 19) * 0.05f;
+                }
             }
             s.applied[p][s.current] = guess;
             s.guessed[p][s.current] = T + 1;

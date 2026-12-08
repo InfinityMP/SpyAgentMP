@@ -6,6 +6,7 @@
  * Reliable, any -> all:
  *   NET_MSG_MATCH_END    u32 match: the sender left it, so it ends for everyone
  */
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "net_match.h"
@@ -104,11 +105,69 @@ static s32 inputDelay(void)
     return (d < MATCH_INPUT_DELAY_MIN) ? MATCH_INPUT_DELAY_MIN : (d > MATCH_INPUT_DELAY_MAX) ? MATCH_INPUT_DELAY_MAX : d;
 }
 
+/* FEEL: how evenly this machine's own player turned and moved from one shown
+ * tick to the next - a steady mouse or stick should give a steady step; a
+ * correction that loses or repeats the player's own input shows up as a
+ * step of 0 or a spike (logged with the 10 s line, "own turn / own step") */
+static struct
+{
+    s32 have;
+    f32 theta, x, z;
+    s32 n, still;
+    f32 turnMin, turnMax, turnSum, stepMin, stepMax, stepSum;
+} sFeel;
+
+static void feelReset(void)
+{
+    sFeel.n = 0;
+    sFeel.still = 0;
+    sFeel.turnMin = sFeel.stepMin = 1e9f;
+    sFeel.turnMax = sFeel.stepMax = 0.0f;
+    sFeel.turnSum = sFeel.stepSum = 0.0f;
+}
+
+static void feelTick(void)
+{
+    f32 theta, x, z, turn, step;
+
+    if (!netGameLocalView(netSessionLocalSlot(), &theta, &x, &z))
+    {
+        sFeel.have = 0;
+        return;
+    }
+    if (sFeel.have)
+    {
+        turn = theta - sFeel.theta;
+        turn = (turn > 180.0f) ? turn - 360.0f : (turn < -180.0f) ? turn + 360.0f : turn;
+        turn = (turn < 0.0f) ? -turn : turn;
+        step = sqrtf((x - sFeel.x) * (x - sFeel.x) + (z - sFeel.z) * (z - sFeel.z));
+        sFeel.n++;
+        sFeel.turnSum += turn;
+        sFeel.stepSum += step;
+        sFeel.turnMin = (turn < sFeel.turnMin) ? turn : sFeel.turnMin;
+        sFeel.turnMax = (turn > sFeel.turnMax) ? turn : sFeel.turnMax;
+        sFeel.stepMin = (step < sFeel.stepMin) ? step : sFeel.stepMin;
+        sFeel.stepMax = (step > sFeel.stepMax) ? step : sFeel.stepMax;
+        if (turn == 0.0f && step == 0.0f)
+        {
+            sFeel.still++;
+        }
+    }
+    sFeel.have = 1;
+    sFeel.theta = theta;
+    sFeel.x = x;
+    sFeel.z = z;
+}
+
 static void onTick(s32 tick)
 {
     extern s32 portRollbackResimulating(void);
 
     netDesyncOnTick(tick);
+    if (!portRollbackResimulating())
+    {
+        feelTick();
+    }
     if (tick > 0 && (tick % 600) == 0 && !portRollbackResimulating())
     {   /* every 10 s: the health of the match */
         const NetLockstepStats st = netLockstepStats();
@@ -119,6 +178,14 @@ static void onTick(s32 tick)
             char who[256];
             netGameDescribe(st.players, who, sizeof(who));
             netLog("  %s", who);
+        }
+        if (sFeel.n > 0)
+        {
+            netLog("  own turn %.2f / %.2f / %.2f deg, own step %.1f / %.1f / %.1f (min / mean / max per tick), %d of %d ticks still",
+                   (double) sFeel.turnMin, (double) (sFeel.turnSum / sFeel.n), (double) sFeel.turnMax,
+                   (double) sFeel.stepMin, (double) (sFeel.stepSum / sFeel.n), (double) sFeel.stepMax, (int) sFeel.still,
+                   (int) sFeel.n);
+            feelReset();
         }
     }
 }
@@ -210,6 +277,8 @@ void netMatchStageBegin(s32 stage)
         return;
     }
     s.armed = 0;
+    sFeel.have = 0;
+    feelReset();
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.matchId = s.matchId;

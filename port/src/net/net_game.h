@@ -62,5 +62,7 @@ const char *netGamePartName(s32 part);
 
 /** "P1 hp 0.75 kills 2 shots 40, P2 ..." for the match status line. */
 void netGameDescribe(s32 players, char *out, s32 cap);
+/* this machine's player as the tick starts (facing in degrees, x / z); 0 = none */
+s32 netGameLocalView(s32 player, f32 *theta, f32 *x, f32 *z);
 
 #endif /* NET_GAME_H */

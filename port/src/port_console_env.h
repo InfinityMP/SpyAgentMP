@@ -33,6 +33,7 @@ static const char *const sPortConEnvNames[] = {
     "GE_RBLOG",
     "GE_NETLAG",
     "GE_RBCHAOS",
+    "GE_RBCHAOSLOOK",
     "GE_ROLLBACK",
     "GE_NOUPDATE",
     "GE_UPDATE_API",

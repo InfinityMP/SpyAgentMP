@@ -452,6 +452,20 @@ void portJoyLocalTickPad(OSContPad *out)
 void joyConsumeSamplesWrapper(void)
 {
 #ifndef TARGET_N64
+    extern s32 portRollbackResimulating(void); /* port/src/rollback/rollback.c */
+    if (portRollbackResimulating())
+    {   /* ONLINE, a tick run again after a wrong guess: it plays the frames
+         * already recorded for it (net_lockstep.c), so only the playback ring
+         * moves. The live mouse, keys and pad belong to the tick this frame
+         * runs for real: consumed here they were thrown away, and the
+         * player's own aim and taps went missing on every corrected frame. */
+        if (g_ContPlaybackFunc)
+        {
+            g_ContData[CONTDATA_PLAYBACK].nextlast = g_ContPlaybackFunc(g_ContData[CONTDATA_PLAYBACK].samples, g_ContData[CONTDATA_PLAYBACK].curlast);
+            joyConsumeSamples(&g_ContData[CONTDATA_PLAYBACK]);
+        }
+        return;
+    }
     { /* PORT: the mouse is polled more often than the sim ticks, so a
        * latest-poll-wins delta dropped motion. Hand over the accumulated motion
        * exactly once per tick, before anything reads it (no-op without

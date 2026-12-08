@@ -1,5 +1,19 @@
 # Changelog
 
+## GoldeneyeMP v1.1.1
+
+Your own aim and movement are smooth again in online matches, however far away the other players are.
+
+### Fixed
+- Aiming and walking stuttered on your own screen in online matches against distant players. Every time the game corrected a wrong guess about another player, it also threw away the mouse movement and button presses you had made since the last frame, so your view turned in jerks and quick clicks could go missing. Your own input is now never lost.
+- Other players no longer keep spinning and then snap back. While their input was still on its way, the game assumed they kept moving their mouse exactly as before; it now assumes they hold still until their real input arrives.
+- Corrections no longer disturb what the renderer is drawing.
+
+### For testers
+- The match status in the log (every 10 seconds) now also shows how evenly your own player turned and moved per tick. `GE_RBCHAOSLOOK=1` (with `GE_RBCHAOS`) also guesses the mouse wrong on purpose.
+
+v1.1.1 plays online with v1.1.0.
+
 ## GoldeneyeMP v1.1.0
 
 Online play no longer waits on the network. Your own movement, aim and shots now respond as they do offline, even against players far away.
