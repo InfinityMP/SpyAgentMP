@@ -1,10 +1,10 @@
-# GoldeneyeMP
+# SpyAgentMP
 
 This is a video game about Jimothy's presumed-dead best friend Jarvis turns out to be alive, and in possession of a space laser he intends to point at a city - so Jimothy goes to the Cuban jungle and drops Jarvis off a satellite dish.
 
-GoldeneyeMP is a work-in-progress PC port of GE, built from the N64 decompilation. It runs on Windows and Linux and reads its game data from your own copy of the US cart.
+SpyAgentMP is a work-in-progress online multiplayer mod. It runs on Windows and Linux.
 
-Part of [Infinity](https://github.com/InfinityMP): find players, get help and hear about releases first on the **[GoldeneyeMP Discord](https://discord.gg/RSKcUhEQvj)**. Don't ask for or share ROMs there.
+Part of [Infinity](https://github.com/InfinityMP): find players, get help and hear about releases first on the **[SpyAgentMP Discord](https://discord.gg/RSKcUhEQvj)**. Don't ask for or share ROMs there.
 
 <p align="center">
   <img src="docs/screenshots/dam.jpg" width="49%" alt="Dam, in widescreen at 1680x1050">
@@ -21,7 +21,7 @@ Claude was used in the making of this project. If you don't agree with this, ple
 
 ## Getting started
 
-1. Download `GoldeneyeMP-windows-x86.zip` from the [latest release](https://github.com/InfinityMP/GoldeneyeMP/releases/latest) and unzip it anywhere.
+1. Download `GoldeneyeMP-windows-x86.zip` from the [latest release](https://github.com/InfinityMP/SpyAgentMP/releases/latest) and unzip it anywhere.
 2. Put your GE (USA) cart image (`.z64`, `.v64` or `.n64`, any file name) in the `Data` folder next to `GEMP.exe`. You can also drop it onto `GEMP.exe`, or name it in `gemp.ini` (`[data] rom=`). The game brings no game data of its own: everything is read from your cart.
 3. Run `GEMP.exe`.
 
@@ -124,8 +124,8 @@ The commands below are for a Linux shell. On Windows, run them in WSL:
 2. Open the Ubuntu terminal and clone the repository inside WSL, not under `/mnt/c` (much faster):
    ```
    cd ~
-   git clone https://github.com/InfinityMP/GoldeneyeMP.git
-   cd GoldeneyeMP
+   git clone https://github.com/InfinityMP/SpyAgentMP.git
+   cd SpyAgentMP
    ```
 
 ### Build steps
@@ -191,15 +191,15 @@ Co-op, netplay and mod loading are already in progress. Please contribute here r
 
 ## License
 
-The GoldeneyeMP port code is MIT licensed; see [LICENSE](LICENSE). The license does not cover the decompiled game code, GE itself or its assets. Bundled third-party code keeps its own license; see `tools/THIRD_PARTY_NOTICES.txt`.
+The SpyAgentMP port code is MIT licensed; see [LICENSE](LICENSE). The license does not cover the decompiled game code, GE itself or its assets. Bundled third-party code keeps its own license; see `tools/THIRD_PARTY_NOTICES.txt`.
 
 ## Credits
 
-GoldeneyeMP is based on [Project Midas](https://github.com/murkantor/Project-Midas), the PC port of GE by murkantor and contributors, which is built on the [GoldenEye decompilation](https://github.com/n64decomp/007) by KholdFuzion and contributors.
+SpyAgentMP is based on [Project Midas](https://github.com/murkantor/Project-Midas), the PC port of GE by murkantor and contributors, which is built on the [GoldenEye decompilation](https://github.com/n64decomp/007) by KholdFuzion and contributors.
 
 ## Acknowledgements
 
-GoldeneyeMP builds on the work of many people and projects.
+SpyAgentMP builds on the work of many people and projects.
 
 ### Projects and references
 
