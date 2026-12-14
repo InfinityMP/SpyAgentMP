@@ -1,10 +1,10 @@
-# The GoldenEyeXBLAMP server: the game's rules and GoldenEyeXBLAMP's identity on the shared NPLN engine (../npln, a git submodule).
+# The SpyAgentMP server: the game's rules and SpyAgentMP's identity on the shared NPLN engine (../npln, a git submodule).
 [workspace]
 resolver = "2"
 members = ["rules", "server", "syslink"]
 
 [workspace.package]
-version = "0.1.0"   # = VERSION
+version = "2.0.0"   # = VERSION
 edition = "2021"
 license = "GPL-3.0-or-later"
 

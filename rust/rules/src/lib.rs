@@ -1,18 +1,18 @@
-//! The game on the shared NPLN engine: GoldenEyeXBLAMP's identity ([`PRODUCT`]) and the game's rules ([`Rules`]).
+//! The game on the shared NPLN engine: SpyAgentMP's identity ([`PRODUCT`]) and the game's rules ([`Rules`]).
 //!
 //! Every `GameRules` method has the answer of a game with no rules of its own (npln/rust/lobby/src/rules.rs). Add a
 //! method only when the game's traffic shows it needs one, with a `lobby::testkit` test in tests/.
 
 use lobby::GameRules;
 
-/// GoldenEyeXBLAMP's names: seat tickets start with `gexb1.`, the server reads `GEXBLAMP_*` and keeps its files
-/// in `gexblamp-data`. Beholder and the Identity Provider know the game as `gexblamp`.
+/// SpyAgentMP's names: seat tickets start with `spy1.`, the server reads `SPYAGENTMP_*` and keeps its files
+/// in `spyagentmp-data`. Beholder and the Identity Provider know the game as `spyagentmp`.
 pub const PRODUCT: product::Product = product::Product {
-    name: "GoldenEyeXBLAMP",
-    id: "gexblamp",
-    game: "gexblamp",
-    ticket_prefix: "gexb1",
-    env_prefix: "GEXBLAMP",
+    name: "SpyAgentMP",
+    id: "spyagentmp",
+    game: "spyagentmp",
+    ticket_prefix: "spy1",
+    env_prefix: "SPYAGENTMP",
     version: env!("CARGO_PKG_VERSION"),
 };
 
@@ -33,7 +33,7 @@ mod tests {
 
     #[test]
     fn names_are_consistent() {
-        assert_eq!(PRODUCT.id, "gexblamp");
+        assert_eq!(PRODUCT.id, "spyagentmp");
         assert!(PRODUCT.game.len() <= 24 && PRODUCT.game.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
     }
 }

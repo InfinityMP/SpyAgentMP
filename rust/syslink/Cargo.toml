@@ -1,5 +1,5 @@
 [package]
-name = "gexblamp-syslink"
+name = "spyagentmp-syslink"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,7 +15,7 @@ ticket = { path = "../../npln/rust/ticket" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 
 [dev-dependencies]
-gexblamp-rules = { path = "../rules" }
+spyagentmp-rules = { path = "../rules" }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 ed25519-dalek = { version = "2", features = ["rand_core"] }

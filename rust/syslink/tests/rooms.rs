@@ -20,12 +20,12 @@ fn setup() -> T {
     let issuer = ticket::Issuer::new("k1", key);
     let mut tickets = ticket::TicketVerifier::default();
     tickets.add("k1", &issuer.public_key_b64()).unwrap();
-    let opts = gexblamp_syslink::Options {
+    let opts = spyagentmp_syslink::Options {
         bind: "127.0.0.1:0".parse().unwrap(),
         tickets,
-        turn: Some(gexblamp_syslink::Turn { host: "203.0.113.7".into(), port: 3480, username: "u".into(), password: "p".into() }),
+        turn: Some(spyagentmp_syslink::Turn { host: "203.0.113.7".into(), port: 3480, username: "u".into(), password: "p".into() }),
     };
-    let app = gexblamp_syslink::router(&opts).layer(MockConnectInfo(SocketAddr::from(([198, 51, 100, 1], 5000))));
+    let app = spyagentmp_syslink::router(&opts).layer(MockConnectInfo(SocketAddr::from(([198, 51, 100, 1], 5000))));
     T { app, issuer }
 }
 
@@ -118,7 +118,7 @@ async fn a_full_room_refuses_a_fifth() {
 async fn no_ticket_no_service() {
     let t = setup();
     assert_eq!(t.call(None, "GET", "/syslink/v1/rooms", None).await.0, StatusCode::UNAUTHORIZED);
-    let req = Request::builder().uri("/syslink/v1/rooms").header("authorization", "Bearer gexb1.forged.sig").body(Body::empty()).unwrap();
+    let req = Request::builder().uri("/syslink/v1/rooms").header("authorization", "Bearer spy1.forged.sig").body(Body::empty()).unwrap();
     assert_eq!(t.app.clone().oneshot(req).await.unwrap().status(), StatusCode::UNAUTHORIZED);
     // a body is not read before the ticket is checked
     let (s, _) = t.call(None, "POST", "/syslink/v1/signal", Some(json!({"to": 1, "data": "x"}))).await;
@@ -131,10 +131,10 @@ async fn oversized_signals_are_refused() {
     let (_, v) = t.call(Some("A"), "POST", "/syslink/v1/rooms", None).await;
     let id = v["room"].as_u64().unwrap();
     t.call(Some("B"), "POST", &format!("/syslink/v1/rooms/{id}/join"), None).await;
-    let big = "x".repeat(gexblamp_syslink::SIGNAL_MAX + 1);
+    let big = "x".repeat(spyagentmp_syslink::SIGNAL_MAX + 1);
     let (s, _) = t.call(Some("B"), "POST", "/syslink/v1/signal", Some(json!({"to": 1, "data": big}))).await;
     assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
-    let huge = "x".repeat(gexblamp_syslink::BODY_MAX + 10);
+    let huge = "x".repeat(spyagentmp_syslink::BODY_MAX + 10);
     let (s, _) = t.call(Some("B"), "POST", "/syslink/v1/signal", Some(json!({"to": 1, "data": huge}))).await;
     assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
 }
@@ -144,7 +144,7 @@ async fn one_address_is_rate_limited() {
     let t = setup();
     // without a ticket: the address's rate is counted before the ticket is looked at
     let mut limited = false;
-    for _ in 0..(gexblamp_syslink::RATE_BURST as usize * 4) {
+    for _ in 0..(spyagentmp_syslink::RATE_BURST as usize * 4) {
         if t.call(None, "GET", "/syslink/v1/rooms", None).await.0 == StatusCode::TOO_MANY_REQUESTS {
             limited = true;
             break;

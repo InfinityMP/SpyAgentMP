@@ -1,6 +1,6 @@
 # The mod's release, built from source on GitHub's runners.
 #
-# - Pushing a tag builds gexblamp-mod-<version>.zip (the Windows .dll and updater, the Linux .so and updater: Zig
+# - Pushing a tag builds spyagentmp-mod-<version>.zip (the Windows .dll and updater, the Linux .so and updater: Zig
 #   cross-compiles both) and SHA256SUMS, then attaches them to a DRAFT release for that tag, with that version's
 #   CHANGELOG.md entry as its notes. The tag must be VERSION's: v<VERSION>, or alpha-v<VERSION> for a test version
 #   (X.Y.Z-rc.N, a prerelease). Publishing stays a manual click: the mod's update check never sees a draft.
@@ -77,9 +77,9 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: gexblamp-mod
+          name: spyagentmp-mod
           path: |
-            native/build/release/*/gexblamp-mod-*.zip
+            native/build/release/*/spyagentmp-mod-*.zip
             native/build/release/*/SHA256SUMS
           if-no-files-found: error
           compression-level: 0
@@ -96,7 +96,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: gexblamp-mod
+          name: spyagentmp-mod
           path: dist
 
       - name: The files are the ones the list names
@@ -106,8 +106,8 @@ jobs:
           find . -mindepth 1 -type d -delete
           ls -l
           v="$(tr -d '\r\n' < ../VERSION)"
-          [ "$(head -n 1 SHA256SUMS)" = "# gexblamp $v" ] || { echo "SHA256SUMS is not $v's"; exit 1; }
-          [ -f "gexblamp-mod-$v.zip" ] || { echo "no gexblamp-mod-$v.zip"; exit 1; }
+          [ "$(head -n 1 SHA256SUMS)" = "# spyagentmp $v" ] || { echo "SHA256SUMS is not $v's"; exit 1; }
+          [ -f "spyagentmp-mod-$v.zip" ] || { echo "no spyagentmp-mod-$v.zip"; exit 1; }
           tail -n +2 SHA256SUMS | sha256sum -c -
 
       - name: Notes (this version's CHANGELOG entry)
@@ -122,7 +122,7 @@ jobs:
             echo "Install the zip into GoldenEye 007 XBLA PC's \`mods\` folder, or let the built-in updater do it."
           } > notes.md
           cat notes.md
-          echo "TITLE=GoldenEyeXBLAMP $v" >> "$GITHUB_ENV"
+          echo "TITLE=SpyAgentMP $v" >> "$GITHUB_ENV"
 
       - name: Draft release
         env:

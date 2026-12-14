@@ -1,4 +1,4 @@
-// GoldenEyeXBLAMP's side of the NPLN mod core (npln/mod-core): the symbols it leaves to the mod.
+// SpyAgentMP's side of the NPLN mod core (npln/mod-core): the symbols it leaves to the mod.
 //   - npln_tr(key, English): the text of "npln." + key in the mod's catalogs. The mod core fills these texts with
 //     printf, so a catalog's text is used only when its conversions are the English text's, in the same order.
 //   - mod_log: one line into the mod's log (also the OnlineHost.log the mod gives online_core_start).

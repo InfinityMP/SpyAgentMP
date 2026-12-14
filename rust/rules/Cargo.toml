@@ -1,6 +1,6 @@
-# What is the game's own in the lobby, and what is GoldenEyeXBLAMP's own in the names.
+# What is the game's own in the lobby, and what is SpyAgentMP's own in the names.
 [package]
-name = "gexblamp-rules"
+name = "spyagentmp-rules"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

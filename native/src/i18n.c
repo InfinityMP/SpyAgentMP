@@ -1,4 +1,4 @@
-// The mod's catalogs: native/package/i18n/<lang>.json, shipped as mods/gexblamp/i18n/<lang>.json.
+// The mod's catalogs: native/package/i18n/<lang>.json, shipped as mods/spyagentmp/i18n/<lang>.json.
 // For now every key answers its English text. Load the player's language at start (the runtime gives it)
 // and merge npln/mod-core/i18n/<lang>.json under "npln.".
 #include "mod.h"

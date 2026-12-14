@@ -1,4 +1,4 @@
-# The GoldenEyeXBLAMP server (`server host`), built from this checkout (with npln/: git submodule update --init).
+# The SpyAgentMP server (`server host`), built from this checkout (with npln/: git submodule update --init).
 # Used by compose.yaml at the repo root.
 
 FROM rust:1-bookworm AS build
@@ -6,21 +6,21 @@ WORKDIR /src
 COPY rust/ rust/
 COPY npln/rust/ npln/rust/
 COPY npln/contracts/ npln/contracts/
-RUN --mount=type=cache,id=gexblamp-cargo-registry,target=/usr/local/cargo/registry \
-    --mount=type=cache,id=gexblamp-cargo-target,target=/src/rust/target \
-    cargo build --release --locked --manifest-path rust/Cargo.toml -p gexblamp-server \
+RUN --mount=type=cache,id=spyagentmp-cargo-registry,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=spyagentmp-cargo-target,target=/src/rust/target \
+    cargo build --release --locked --manifest-path rust/Cargo.toml -p spyagentmp-server \
  && cp rust/target/release/server /usr/local/bin/server
 
 FROM debian:bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 --home-dir /data gexblamp \
- && install -d -o gexblamp -g gexblamp /data
+ && useradd --system --uid 10001 --home-dir /data spyagentmp \
+ && install -d -o spyagentmp -g spyagentmp /data
 COPY --from=build /usr/local/bin/server /usr/local/bin/server
-USER gexblamp
+USER spyagentmp
 WORKDIR /data
 VOLUME /data
-# First start creates keys, certificate, config and registry in /data; settings come from GEXBLAMP_*.
-ENV GEXBLAMP_DATA=/data
+# First start creates keys, certificate, config and registry in /data; settings come from SPYAGENTMP_*.
+ENV SPYAGENTMP_DATA=/data
 CMD ["server", "host"]

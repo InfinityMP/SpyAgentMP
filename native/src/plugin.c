@@ -1,8 +1,8 @@
-// GoldenEyeXBLAMP: the entry point GoldenEye 007 XBLA PC calls (ge_plugin.h), and the wiring of everything else.
+// SpyAgentMP: the entry point GoldenEye 007 XBLA PC calls (ge_plugin.h), and the wiring of everything else.
 //
 // At the game's start, in order (npln skill references/mod.md, "What the mod provides to the mod core"):
 //   1. check the API's size, and keep the game's table;
-//   2. the server list's files and announcer (the official Beholder, or GEXMP_DIRECTORY), the provider, then
+//   2. the server list's files and announcer (the official Beholder, or SPYMP_DIRECTORY), the provider, then
 //      online_core_start(&host) and servers_follow() on its worker;
 //   3. the Infinity Account page (inf_start) as the game's Online page (page.c).
 //   4. System Link over the internet (syslink.c): the transport, idle until the player is in an online match.
@@ -23,12 +23,12 @@
 #include <stdio.h>
 #include <string.h>
 
-#define GEXMP_DEFAULT_DIRECTORY "https://beholder.anarqz.dev"
+#define SPYMP_DEFAULT_DIRECTORY "https://beholder.anarqz.dev"
 
 static const GePluginApi *g_api;
 static GePlugin *g_self;
 
-// ---- mod_log: the game's log (tagged [mod gexblamp]); stderr before the game's table is known
+// ---- mod_log: the game's log (tagged [mod spyagentmp]); stderr before the game's table is known
 void mod_log(const char *fmt, ...) {
     char line[1024];
     va_list ap;
@@ -36,7 +36,7 @@ void mod_log(const char *fmt, ...) {
     vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
     if (g_api) g_api->log(g_self, GE_LOG_INFO, line);
-    else fprintf(stderr, "[gexblamp] %s\n", line);
+    else fprintf(stderr, "[spyagentmp] %s\n", line);
 }
 
 // ---- the OnlineHost (online/core.h): the game's per-player mod settings, its log
@@ -58,7 +58,7 @@ static int host_setting_set(void *ctx, const char *key, const char *value) {
 static void host_invalidate(void *ctx) { (void)ctx; }   // the game asks for the page's rows every frame
 
 // The providers of online play: Infinity's servers.
-static const OnlineProvider kProviders[] = {{.id = "gexblamp", .name = "Infinity"}};
+static const OnlineProvider kProviders[] = {{.id = "spyagentmp", .name = "Infinity"}};
 
 // A server can name an Identity Provider the settings do not have yet: asked once at each start, on the worker.
 static void job_follow(void *arg) {
@@ -88,7 +88,7 @@ static void on_exit_game(void *user) {
 GE_PLUGIN_EXPORT int ge_plugin_init(const GePluginApi *api, uint32_t api_version, GePlugin *self, const char **message) {
     (void)api_version;
     if (!api || api->version < 1 || !GE_PLUGIN_HAS(api, on_exit)) {
-        *message = "this game is older than GoldenEyeXBLAMP's plugin API";
+        *message = "this game is older than SpyAgentMP's plugin API";
         return 1;
     }
     g_api = api;
@@ -100,8 +100,8 @@ GE_PLUGIN_EXPORT int ge_plugin_init(const GePluginApi *api, uint32_t api_version
     servers_set_dir(data);
     if (api->instance > 0) store_set_dir(data);
     char directory[256] = "";
-    if (!plat_getenv("GEXMP_DIRECTORY", directory, sizeof directory) || !directory[0])
-        snprintf(directory, sizeof directory, "%s", GEXMP_DEFAULT_DIRECTORY);
+    if (!plat_getenv("SPYMP_DIRECTORY", directory, sizeof directory) || !directory[0])
+        snprintf(directory, sizeof directory, "%s", SPYMP_DEFAULT_DIRECTORY);
     servers_set_default_beholder(directory);
     providers_set(kProviders, (int)(sizeof kProviders / sizeof kProviders[0]));
 
@@ -119,13 +119,13 @@ GE_PLUGIN_EXPORT int ge_plugin_init(const GePluginApi *api, uint32_t api_version
     inf_set_links(NULL, NULL, open_url);
     api->on_exit(self, on_exit_game, NULL);
 
-    if (!api->page_set(self, gexmp_page())) {
+    if (!api->page_set(self, spymp_page())) {
         online_core_stop();
         *message = "the game refused the Online page";
         return 3;
     }
     syslink_start(api, self);
-    mod_log("GoldenEyeXBLAMP %s on GoldenEye %s (build %.16s), instance %d, directory %s", GEXMP_VERSION,
+    mod_log("SpyAgentMP %s on GoldenEye %s (build %.16s), instance %d, directory %s", SPYMP_VERSION,
             api->port_version, api->game_build, api->instance, directory);
     return 0;
 }

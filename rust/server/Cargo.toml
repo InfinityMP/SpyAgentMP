@@ -1,17 +1,17 @@
 [package]
-name = "gexblamp-server"
+name = "spyagentmp-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-# The GoldenEyeXBLAMP server: `server` (Linux), `server.exe` (Windows).
+# The SpyAgentMP server: `server` (Linux), `server.exe` (Windows).
 name = "server"
 path = "src/main.rs"
 
 [dependencies]
-gexblamp-rules = { path = "../rules" }
+spyagentmp-rules = { path = "../rules" }
 npln-server.workspace = true
-gexblamp-syslink = { path = "../syslink" }
+spyagentmp-syslink = { path = "../syslink" }
 product.workspace = true
 tokio.workspace = true

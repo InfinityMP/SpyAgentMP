@@ -1,6 +1,6 @@
-// GoldenEyeXBLAMP: what the mod's files share.
-#ifndef GEXMP_MOD_H
-#define GEXMP_MOD_H
+// SpyAgentMP: what the mod's files share.
+#ifndef SPYMP_MOD_H
+#define SPYMP_MOD_H
 
 #include <stddef.h>
 
@@ -10,7 +10,7 @@ const char *mod_tr(const char *key, const char *en);
 // The text of "npln." + key: the mod core's texts (core_host.c).
 const char *npln_tr(const char *key, const char *en) __attribute__((format_arg(2)));
 
-// One line into gexblamp.log and the runtime's log.
+// One line into spyagentmp.log and the runtime's log.
 void mod_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // 1 when text asks printf for what en asks: the same conversions, in the same order (core_host.c).

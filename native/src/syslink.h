@@ -1,7 +1,7 @@
 // System Link over the internet: the transport GoldenEye's System Link plays through while the player is in an online
 // match (syslink.c), and what the page shows of it.
-#ifndef GEXMP_SYSLINK_H
-#define GEXMP_SYSLINK_H
+#ifndef SPYMP_SYSLINK_H
+#define SPYMP_SYSLINK_H
 
 #include "ge_plugin.h"
 

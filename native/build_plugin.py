@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Build the GoldenEyeXBLAMP mod for GoldenEye 007 XBLA PC with zig cc.
+"""Build the SpyAgentMP mod for GoldenEye 007 XBLA PC with zig cc.
 
     python native/build_plugin.py [--target windows|linux|all] [--package] [--install GAMEDIR] [--debug] [--zig PATH]
     python native/build_plugin.py --test
 
-Writes native/build/mods/gexblamp/ (the runtime's manifest, plugin/gexblamp.dll|libgexblamp.so, i18n/, assets/,
-hooks.txt, and the mod's updater) and, with --package, native/build/gexblamp-mod-<VERSION>.zip, which extracts into
+Writes native/build/mods/spyagentmp/ (the runtime's manifest, plugin/spyagentmp.dll|libspyagentmp.so, i18n/, assets/,
+hooks.txt, and the mod's updater) and, with --package, native/build/spyagentmp-mod-<VERSION>.zip, which extracts into
 GoldenEye 007 XBLA PC's mods folder and is the asset the updater downloads. --install copies the mod folder into GAMEDIR/mods/.
 --test builds and runs native/tests/test_plugin.c for this machine.
 
 The game-independent modules are the NPLN mod core's (npln/mod-core, a git submodule: git submodule update --init),
-compiled into the same library as GoldenEyeXBLAMP (PRODUCT). Needs Zig 0.15.
+compiled into the same library as SpyAgentMP (PRODUCT). Needs Zig 0.15.
 Lines marked RUNTIME: are where this file meets GoldenEye 007 XBLA PC's mod API; fit them to it.
 """
 import argparse
@@ -33,12 +33,12 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(CORE_DIR))
 import modcore  # noqa: E402
 
-MOD_ID = "gexblamp"
-GAME_ID = "gexblamp"          # at Beholder and the Identity Provider
-MOD_NAME = "GoldenEyeXBLAMP"
-MOD_REPO = "InfinityMP/GoldenEyeXBLAMP"            # the updater's GitHub repo
+MOD_ID = "spyagentmp"
+GAME_ID = "spyagentmp"          # at Beholder and the Identity Provider
+MOD_NAME = "SpyAgentMP"
+MOD_REPO = "InfinityMP/SpyAgentMP"            # the updater's GitHub repo
 RUNTIME_NAME = "GoldenEye-007-XBLA-PC"
-ENV = "GEXMP"
+ENV = "SPYMP"
 PRODUCT = modcore.product_defines(id=MOD_ID, name=MOD_NAME, repo=MOD_REPO, env=ENV, runtime=RUNTIME_NAME, game=GAME_ID)
 
 # The mod's own sources (native/src). Add each new file here.

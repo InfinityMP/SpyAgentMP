@@ -1,5 +1,5 @@
 <#
-The local stack for the two-instance test, on this PC only: an Identity Provider, Beholder and the GoldenEyeXBLAMP server.
+The local stack for the two-instance test, on this PC only: an Identity Provider, Beholder and the SpyAgentMP server.
 
     tools/dev/stack.ps1 -Beholder <beholder checkout> [-NoBuild]
     tools/dev/stack.ps1 -Stop
@@ -8,8 +8,8 @@ Needs the hosts entry "127.0.0.1 infinity.test": Beholder lists only DNS names o
 counts *.test as local, so it accepts plain http:// there.
 
     Identity Provider  127.0.0.1:7999   players reach it as http://infinity.test:7999
-    Beholder           127.0.0.1:7100   the mod's directory: GEXMP_DIRECTORY=http://127.0.0.1:7100
-    GoldenEyeXBLAMP seat      127.0.0.1:7000   its endpoint: http://infinity.test:7000 (lobby 8905/8906, UDP 3478/8907/10025)
+    Beholder           127.0.0.1:7100   the mod's directory: SPYMP_DIRECTORY=http://127.0.0.1:7100
+    SpyAgentMP seat      127.0.0.1:7000   its endpoint: http://infinity.test:7000 (lobby 8905/8906, UDP 3478/8907/10025)
 
 Everything lives in scratch/dev/. -Stop ends exactly the processes this script started (scratch/dev/pids.txt).
 #>
@@ -22,7 +22,7 @@ $ErrorActionPreference = "Stop"
 $Root = (Resolve-Path "$PSScriptRoot/../..").Path
 $Dev = Join-Path $Root "scratch/dev"
 $Pids = Join-Path $Dev "pids.txt"
-$GameId = "gexblamp"
+$GameId = "spyagentmp"
 
 if ($Stop) {
     if (Test-Path $Pids) {
@@ -86,7 +86,7 @@ reserved_names = []
 expire_days = 0
 
 [games]
-$GameId = "GoldenEyeXBLAMP"
+$GameId = "SpyAgentMP"
 
 [privacy]
 enforce = false
@@ -101,7 +101,7 @@ if ($base -notmatch "(?m)^id = `"$GameId`"") {
 
 [[game]]
 id = "$GameId"
-title = "GoldenEyeXBLAMP"
+title = "SpyAgentMP"
 kind = "server"
 max_capacity = 100000
 [game.meta]
@@ -117,7 +117,7 @@ Start-Sleep -Seconds 2
 # and the Identity Provider reached at 127.0.0.1 (internal_url) while players are told infinity.test (url). Then the
 # seat server and the lobby run as two processes, which is what `host` runs in one.
 $data = Join-Path $Dev "server"
-& $Server host --public-ip 127.0.0.1 --name "GoldenEyeXBLAMP dev" --seat-bind 127.0.0.1:7000 `
+& $Server host --public-ip 127.0.0.1 --name "SpyAgentMP dev" --seat-bind 127.0.0.1:7000 `
     --identity http://infinity.test:7999 --endpoint http://infinity.test:7000 --data $data --init-only | Out-Null
 if ($LASTEXITCODE) { throw "server host --init-only failed" }
 $toml = (Get-Content (Join-Path $data "server.toml") -Raw).Replace('"0.0.0.0:', '"127.0.0.1:')

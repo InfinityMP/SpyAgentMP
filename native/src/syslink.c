@@ -53,7 +53,7 @@ static atomic_int g_stop;
 static PlatThread *g_ctl, *g_events;
 static PlatEvent *g_wake;           // the control thread: a command, a candidate, a state change
 static PlatEvent *g_ev_wake;        // the events thread: a room was entered
-static int g_force_relay;           // GEXMP_SYSLINK_RELAY=1: only relayed paths (to test the TURN relay)
+static int g_force_relay;           // SPYMP_SYSLINK_RELAY=1: only relayed paths (to test the TURN relay)
 
 // ---- the state the page sees, and what the threads share (g_lock)
 static PlatLock g_lock = PLAT_LOCK_INIT;
@@ -414,9 +414,9 @@ static int read_account(Account *a) {
     return a->pin[0] != 0;
 }
 
-// The matches service: GEXMP_SYSLINK, else the seat server's address with the next port (7000 -> 7001).
+// The matches service: SPYMP_SYSLINK, else the seat server's address with the next port (7000 -> 7001).
 static int service_of(const char *base, char *out, size_t cap) {
-    if (plat_getenv("GEXMP_SYSLINK", out, cap) && out[0]) {
+    if (plat_getenv("SPYMP_SYSLINK", out, cap) && out[0]) {
         size_t n = strlen(out);
         while (n && out[n - 1] == '/') out[--n] = 0;
         return 1;
@@ -739,9 +739,9 @@ void syslink_leave(void) { command(CMD_LEAVE, 0); }
 void syslink_start(const GePluginApi *api, GePlugin *self) {
     g_api = api, g_self = self;
     char v[16] = "";
-    g_force_relay = plat_getenv("GEXMP_SYSLINK_RELAY", v, sizeof v) && v[0] == '1';
+    g_force_relay = plat_getenv("SPYMP_SYSLINK_RELAY", v, sizeof v) && v[0] == '1';
     juice_set_log_handler(juice_log);
-    juice_set_log_level(plat_getenv("GEXMP_SYSLINK_DEBUG", v, sizeof v) && v[0] == '1' ? JUICE_LOG_LEVEL_DEBUG : JUICE_LOG_LEVEL_WARN);
+    juice_set_log_level(plat_getenv("SPYMP_SYSLINK_DEBUG", v, sizeof v) && v[0] == '1' ? JUICE_LOG_LEVEL_DEBUG : JUICE_LOG_LEVEL_WARN);
     g_wake = plat_event_new(0);
     g_ev_wake = plat_event_new(0);
     if (!g_wake || !g_ev_wake) {
@@ -754,7 +754,7 @@ void syslink_start(const GePluginApi *api, GePlugin *self) {
     }
     g_ctl = plat_thread_new(ctl_thread, NULL);
     g_events = plat_thread_new(events_thread, NULL);
-    mod_log("syslink: ready%s", g_force_relay ? " (relayed paths only: GEXMP_SYSLINK_RELAY)" : "");
+    mod_log("syslink: ready%s", g_force_relay ? " (relayed paths only: SPYMP_SYSLINK_RELAY)" : "");
 }
 
 void syslink_stop(void) {

@@ -1,6 +1,6 @@
 # Notice
 
-GoldenEyeXBLAMP, Copyright (C) 2026 its contributors. GPL-3.0-or-later (`LICENSE`).
+SpyAgentMP, Copyright (C) 2026 its contributors. GPL-3.0-or-later (`LICENSE`).
 
 - `npln/` is NobodyPlaysLonelyNow (https://github.com/InfinityMP/NobodyPlaysLonelyNow), a git submodule, under its own
   notice.

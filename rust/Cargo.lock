@@ -510,44 +510,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gexblamp-rules"
-version = "0.1.0"
-dependencies = [
- "lobby",
- "product",
- "tokio",
-]
-
-[[package]]
-name = "gexblamp-server"
-version = "0.1.0"
-dependencies = [
- "gexblamp-rules",
- "gexblamp-syslink",
- "npln-server",
- "product",
- "tokio",
-]
-
-[[package]]
-name = "gexblamp-syslink"
-version = "0.1.0"
-dependencies = [
- "axum",
- "config",
- "ed25519-dalek",
- "gexblamp-rules",
- "http-body-util",
- "product",
- "rand 0.8.8",
- "serde",
- "serde_json",
- "ticket",
- "tokio",
- "tower",
-]
-
-[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1677,6 +1639,44 @@ checksum = "d91ed6c858b01f942cd56b37a94b3e0a1798290327d1236e4d9cf4eaca44d29d"
 dependencies = [
  "base64ct",
  "der",
+]
+
+[[package]]
+name = "spyagentmp-rules"
+version = "2.0.0"
+dependencies = [
+ "lobby",
+ "product",
+ "tokio",
+]
+
+[[package]]
+name = "spyagentmp-server"
+version = "2.0.0"
+dependencies = [
+ "npln-server",
+ "product",
+ "spyagentmp-rules",
+ "spyagentmp-syslink",
+ "tokio",
+]
+
+[[package]]
+name = "spyagentmp-syslink"
+version = "2.0.0"
+dependencies = [
+ "axum",
+ "config",
+ "ed25519-dalek",
+ "http-body-util",
+ "product",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "spyagentmp-rules",
+ "ticket",
+ "tokio",
+ "tower",
 ]
 
 [[package]]

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""The release's two files: native/build/release/<version>/gexblamp-mod-<version>.zip and SHA256SUMS.
+"""The release's two files: native/build/release/<version>/spyagentmp-mod-<version>.zip and SHA256SUMS.
 
     python tools/release/release.py [--zig PATH] [--skip-tests]
 
-SHA256SUMS's first line is "# gexblamp <version>"; the mod core's updater checks the zip against it.
+SHA256SUMS's first line is "# spyagentmp <version>"; the mod core's updater checks the zip against it.
 .github/workflows/release.yml runs this for a tag.
 """
 import argparse
@@ -32,10 +32,10 @@ def main():
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    name = f"gexblamp-mod-{v}.zip"
+    name = f"spyagentmp-mod-{v}.zip"
     shutil.copy2(BUILD / name, out / name)
     digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
-    (out / "SHA256SUMS").write_text(f"# gexblamp {v}\n{digest}  {name}\n", encoding="utf-8", newline="\n")
+    (out / "SHA256SUMS").write_text(f"# spyagentmp {v}\n{digest}  {name}\n", encoding="utf-8", newline="\n")
     print("release files in", out)
 
 

@@ -1,21 +1,25 @@
-# GoldenEyeXBLAMP
+# SpyAgentMP
 
-Online multiplayer for GoldenEye 007 XBLA PC, through the game's own menus: Infinity accounts, friends, and
-community servers listed by Beholder. Part of [InfinityMP](https://github.com/InfinityMP).
+Online multiplayer for GoldenEye 007 XBLA PC: the game's own System Link, played over the internet with Infinity
+accounts. Players connect to each other directly, and through the server's relay only when their routers allow
+nothing direct. Part of [InfinityMP](https://github.com/InfinityMP) · Discord: https://discord.gg/RSKcUhEQvj
+
+The N64 SpyAgentMP (formerly GoldeneyeMP) is retired; its code and history are on the `n64` branch.
 
 ## Play
 
-1. Install GoldenEye 007 XBLA PC and set it up with your own copy of the game.
-2. Download `gexblamp-mod-<version>.zip` from [Releases](https://github.com/InfinityMP/GoldenEyeXBLAMP/releases) and extract it into
-   GoldenEye 007 XBLA PC's `mods` folder. Enable GoldenEyeXBLAMP in the mods menu.
-3. In the mod's menu, create your gamertag and choose a server.
-4. Go online from the game's own menu.
+1. Get GoldenEye 007 XBLA PC from [InfinityMP's build](https://github.com/InfinityMP/GoldenEye-007-XBLA-PC-Recomp/releases)
+   (it has the plugin support the mod needs) and set it up with your own copy of the game.
+2. Download `spyagentmp-mod-<version>.zip` from [Releases](https://github.com/InfinityMP/SpyAgentMP/releases) and extract
+   it into the game's `mods` folder.
+3. Help & Options > Online Settings > Online: join with Discord. Your Infinity gamertag becomes your player name.
+4. System Link matches: host a match, or join one from the list.
+5. Multiplayer > System Link: play as on a LAN.
 
-The mod updates itself (Stable or Alpha channel).
-
+Playing needs an Infinity account tied to Discord and a seat on the server.
 ## Host a server
 
-    cp .env.example .env      # set GEXBLAMP_PUBLIC_IP
+    cp .env.example .env      # set SPYAGENTMP_PUBLIC_IP
     docker compose up -d --build
 
 Or build `rust/` and run `server host --public-ip <your IP>`. `server host --help` lists every option.
