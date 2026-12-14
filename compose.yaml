@@ -1,0 +1,48 @@
+# Your own GoldenEyeXBLAMP server: seats and the game lobby, in one container (`server host`).
+#
+#   cp .env.example .env      # set GEXBLAMP_PUBLIC_IP
+#   docker compose up -d --build
+#
+# Needs a Linux host (host networking: the lobby must see players' real addresses).
+# On Windows or macOS, build rust/ and run `server host` instead (README.md).
+
+name: gexblamp
+
+services:
+  server:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile
+    image: gexblamp-server:local
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - gexblamp-data:/data
+    ulimits:
+      nofile: 65536
+    environment:
+      GEXBLAMP_PUBLIC_IP: ${GEXBLAMP_PUBLIC_IP:?set GEXBLAMP_PUBLIC_IP in .env}
+      GEXBLAMP_NAME: ${GEXBLAMP_NAME:-gexblamp}
+      GEXBLAMP_CAPACITY: ${GEXBLAMP_CAPACITY:-50}
+      GEXBLAMP_SEAT_BIND: ${GEXBLAMP_SEAT_BIND:-0.0.0.0:7000}
+      GEXBLAMP_TURN_PORT: ${GEXBLAMP_TURN_PORT:-3478}
+      GEXBLAMP_IDENTITY: ${GEXBLAMP_IDENTITY:-none}
+      GEXBLAMP_ENDPOINT: ${GEXBLAMP_ENDPOINT:-none}
+
+  # Optional HTTPS for the seat API: `docker compose --profile https up -d` with GEXBLAMP_DOMAIN set.
+  https:
+    image: caddy:2
+    profiles: ["https"]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      GEXBLAMP_DOMAIN: ${GEXBLAMP_DOMAIN:-}
+    volumes:
+      - ./deploy/docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - server
+
+volumes:
+  gexblamp-data:
+  caddy-data:
