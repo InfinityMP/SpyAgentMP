@@ -11,7 +11,7 @@ The N64 SpyAgentMP (formerly GoldeneyeMP) is retired; its code and history are o
 1. Get GoldenEye 007 XBLA PC from [InfinityMP's build](https://github.com/InfinityMP/GoldenEye-007-XBLA-PC-Recomp/releases)
    (it has the plugin support the mod needs) and set it up with your own copy of the game.
 2. Download `spyagentmp-mod-<version>.zip` from [Releases](https://github.com/InfinityMP/SpyAgentMP/releases) and extract
-   it into the game's `mods` folder.
+   it into `GoldenEye 007\resources\mods` (create the `mods` folder). The game loads it at its next start.
 3. Help & Options > Online Settings > Online: join with Discord. Your Infinity gamertag becomes your player name.
 4. System Link matches: host a match, or join one from the list.
 5. Multiplayer > System Link: play as on a LAN.
