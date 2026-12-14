@@ -13,6 +13,8 @@
 #include "mod.h"
 #include "plat.h"
 #include "infinity/inf.h"
+#include "online/core.h"
+#include "syslink.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -199,6 +201,75 @@ static void u_privacy_notes(const InfUi *ui) {
 
 #undef B
 
+// ---- System Link matches: a view of their own (the account page leaves no room), opened from its first row
+static int g_matches;   // the page shows the matches
+
+// An action row; 1 in the build after it was pressed.
+static int act_row(Build *b, const char *label, const char *value, const char *id) {
+    const int action = action_of(id, NULL);
+    add(b, GE_ROW_ACTION, label, value, action);
+    return pressed(action);
+}
+
+static const char *link_text(int link) {
+    switch (link) {
+    case SYSLINK_LINK_CONNECTING: return mod_tr("gexblamp.sl.connecting", "connecting...");
+    case SYSLINK_LINK_DIRECT: return mod_tr("gexblamp.sl.direct", "direct");
+    case SYSLINK_LINK_RELAY: return mod_tr("gexblamp.sl.relay", "relayed");
+    case SYSLINK_LINK_FAILED: return mod_tr("gexblamp.sl.failed", "no connection");
+    default: return "";
+    }
+}
+
+static void matches_rows(Build *b) {
+    SyslinkView v;
+    syslink_view(&v);
+    syslink_watch();
+    add(b, GE_ROW_HEADER, mod_tr("gexblamp.sl.title", "System Link online"), NULL, 0);
+    if (v.state != SYSLINK_READY) {
+        add_wrapped(b, v.state == SYSLINK_SEATING ? GE_ROW_INFO : GE_ROW_WARN, v.note, NULL);
+    } else if (v.room) {
+        char line[TEXT_MAX];
+        snprintf(line, sizeof line, mod_tr("gexblamp.sl.in", "%s's match"), v.host);
+        add(b, GE_ROW_INFO, line, NULL, 0);
+        for (int s = 1; s <= SYSLINK_SLOTS; s++) {
+            const SyslinkMember *m = &v.members[s - 1];
+            if (!m->name[0]) continue;
+            add(b, GE_ROW_INFO, m->name, s == v.slot ? mod_tr("gexblamp.sl.you", "you") : link_text(m->link), 0);
+        }
+        add_wrapped(b, GE_ROW_INFO, mod_tr("gexblamp.sl.hint", "Now choose System Link in Multiplayer: the match plays over the internet."), NULL);
+        if (act_row(b, mod_tr("gexblamp.sl.leave", "Leave match"), NULL, "sl.leave"))
+            syslink_leave();
+    } else {
+        if (act_row(b, mod_tr("gexblamp.sl.host", "Host a match"), NULL, "sl.host"))
+            syslink_host();
+        if (!v.listed) add(b, GE_ROW_INFO, mod_tr("gexblamp.sl.listing", "Looking for matches..."), NULL, 0);
+        else if (!v.nrooms) add(b, GE_ROW_INFO, mod_tr("gexblamp.sl.none", "No open matches."), NULL, 0);
+        for (int i = 0; i < v.nrooms && b->n < ROWS_MAX - 1; i++) {
+            char id[32], label[TEXT_MAX], value[16];
+            snprintf(id, sizeof id, "sl.room.%u", (unsigned)v.rooms[i].id);
+            snprintf(label, sizeof label, mod_tr("gexblamp.sl.room", "Join %s"), v.rooms[i].host);
+            snprintf(value, sizeof value, "%d/%d", v.rooms[i].players, SYSLINK_SLOTS);
+            if (act_row(b, label, value, id)) syslink_join(v.rooms[i].id);
+        }
+    }
+    if (v.busy) add(b, GE_ROW_INFO, mod_tr("gexblamp.sl.busy", "One moment..."), NULL, 0);
+    if (act_row(b, mod_tr("gexblamp.sl.back", "Back"), NULL, "sl.back"))
+        g_matches = 0;
+}
+
+// The account page's first row while signed in: the matches, and where this copy is in them.
+static void matches_entry(Build *b) {
+    OnlineSnapshot s;
+    online_core_snapshot(&s);
+    if (!s.has_pin || !s.name[0]) return;
+    SyslinkView v;
+    syslink_view(&v);
+    char value[TEXT_MAX] = "";
+    if (v.room) snprintf(value, sizeof value, mod_tr("gexblamp.sl.entry_in", "in %s's match"), v.host);
+    if (act_row(b, mod_tr("gexblamp.sl.entry", "System Link matches"), value, "sl.open")) g_matches = 1;
+}
+
 // ---- the GePluginPage
 static int page_rows(void *user, GePluginRow *out, int max) {
     (void)user;
@@ -206,6 +277,12 @@ static int page_rows(void *user, GePluginRow *out, int max) {
     const uint64_t now = plat_ms();
     const int opened = g_last_build == 0 || now - g_last_build > 1000;
     g_last_build = now;
+    if (g_matches) {
+        matches_rows(&b);
+        g_pressed = 0;
+        return b.n;
+    }
+    matches_entry(&b);
     InfUi ui = {
         .ctx = &b, .opened = opened, .play_label = NULL,
         .heading = u_heading, .section = u_section, .text = u_text, .busy = u_busy, .spacer = u_spacer,

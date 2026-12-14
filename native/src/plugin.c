@@ -5,9 +5,10 @@
 //   2. the server list's files and announcer (the official Beholder, or GEXMP_DIRECTORY), the provider, then
 //      online_core_start(&host) and servers_follow() on its worker;
 //   3. the Infinity Account page (inf_start) as the game's Online page (page.c).
-// System Link over the internet (the transport: P2P with a TURN relay) comes with M2.
+//   4. System Link over the internet (syslink.c): the transport, idle until the player is in an online match.
 #include "mod.h"
 #include "page.h"
+#include "syslink.h"
 
 #include "plat.h"
 #include "infinity/inf.h"
@@ -80,6 +81,7 @@ static void follow_name(void) {
 
 static void on_exit_game(void *user) {
     (void)user;
+    syslink_stop();
     online_core_stop();
 }
 
@@ -122,6 +124,7 @@ GE_PLUGIN_EXPORT int ge_plugin_init(const GePluginApi *api, uint32_t api_version
         *message = "the game refused the Online page";
         return 3;
     }
+    syslink_start(api, self);
     mod_log("GoldenEyeXBLAMP %s on GoldenEye %s (build %.16s), instance %d, directory %s", GEXMP_VERSION,
             api->port_version, api->game_build, api->instance, directory);
     return 0;

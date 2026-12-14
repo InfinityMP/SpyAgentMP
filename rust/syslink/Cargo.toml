@@ -1,0 +1,21 @@
+[package]
+name = "gexblamp-syslink"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = "0.7"
+config = { path = "../../npln/rust/config" }
+product.workspace = true
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ticket = { path = "../../npln/rust/ticket" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+
+[dev-dependencies]
+gexblamp-rules = { path = "../rules" }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+ed25519-dalek = { version = "2", features = ["rand_core"] }

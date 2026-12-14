@@ -523,8 +523,28 @@ name = "gexblamp-server"
 version = "0.1.0"
 dependencies = [
  "gexblamp-rules",
+ "gexblamp-syslink",
  "npln-server",
+ "product",
  "tokio",
+]
+
+[[package]]
+name = "gexblamp-syslink"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "config",
+ "ed25519-dalek",
+ "gexblamp-rules",
+ "http-body-util",
+ "product",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "ticket",
+ "tokio",
+ "tower",
 ]
 
 [[package]]

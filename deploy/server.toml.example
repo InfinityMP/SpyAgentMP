@@ -1,0 +1,62 @@
+## GoldenEyeXBLAMP's official server (`server seat server.toml` and `server lobby server.toml`), on the Infinity VM.
+## Copy to /opt/gexblamp/server.toml; paths are relative to this file. Keys: `server keygen` (made on first start too).
+##
+## Ports (open them in both firewalls):
+##   tcp 7002          seat API (players' mods, Beholder's checks)
+##   tcp 7003          System Link matches: rooms and ICE signalling (rust/syslink; the seat port + 1, or
+##                     GEXBLAMP_SYSLINK_BIND). Served by the `seat` process.
+##   tcp 8925, 8926    NPLN, gamesync (the lobby; GoldenEye does not sign in there, but the seat server names it)
+##   udp 3480          TURN: System Link's relay when two players cannot reach each other directly
+##   udp 49664-49919   TURN relay sockets
+## Voice and Pia NAT are off: GoldenEye uses neither.
+
+[server]
+name = "Infinity Official"
+bind = "0.0.0.0:8925"
+
+[seats]
+capacity = 100
+bind = "0.0.0.0:7002"
+lobby_endpoint = "216.238.102.237:8925"
+lobby_tokens_file = "keys/lobby-tokens.txt"
+
+[registry]
+file = "/var/lib/gexblamp/registry.db"
+reserved_names = []
+expire_days = 30
+admin_token_file = "keys/admin-token.txt"
+
+[ticket]
+kid = "k1"
+private_key_file = "keys/seat-ed25519.key"
+public_keys = []                 # "k1:<public key>" as `server keygen` prints it: the matches service checks tickets with it
+
+[lobby]
+host = "0.0.0.0"
+public_host = "216.238.102.237"
+npln_port = 8925
+gamesync_port = 8926
+turn_port = 3480
+voice_port = 0
+nat_port = 0
+video = false
+relay_ports = "49664:49919"
+require_ticket = true
+roster_url = "http://127.0.0.1:7002"
+roster_token_file = "keys/lobby-tokens.txt"
+token_secret_file = "keys/lobby-token-secret"
+ban_queue_file = "/var/lib/gexblamp/lobby-bans-pending.json"
+
+[tls]
+cert = "keys/lobby-cert.pem"
+key = "keys/lobby-key.pem"
+
+[identity]
+url = "https://id.anarqz.dev"
+internal_url = "http://127.0.0.1:7999"
+
+[announce]
+beholder_url = "https://beholder.anarqz.dev"
+endpoint = "http://216.238.102.237:7002"
+name = "Infinity Official"
+key_file = "keys/beholder-ed25519.key"   # a NEW key, this server's own; its listing id goes into official_keys

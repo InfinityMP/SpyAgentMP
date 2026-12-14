@@ -42,11 +42,19 @@ ENV = "GEXMP"
 PRODUCT = modcore.product_defines(id=MOD_ID, name=MOD_NAME, repo=MOD_REPO, env=ENV, runtime=RUNTIME_NAME, game=GAME_ID)
 
 # The mod's own sources (native/src). Add each new file here.
-SOURCES = ["plugin.c", "page.c", "core_host.c", "i18n.c"]
+SOURCES = ["plugin.c", "page.c", "core_host.c", "i18n.c", "syslink.c"]
+# libjuice (third_party/libjuice, MPL-2.0): the ICE connections of System Link over the internet. Its own warnings
+# are its own: built without -Werror and the mod's warning set.
+JUICE = HERE / "third_party" / "libjuice"
+JUICE_SOURCES = ["addr.c", "agent.c", "base64.c", "conn.c", "conn_mux.c", "conn_poll.c", "conn_thread.c", "const_time.c",
+                 "crc32.c", "hash.c", "hmac.c", "ice.c", "juice.c", "log.c", "random.c", "stun.c", "tcp.c",
+                 "timestamp.c", "turn.c", "udp.c"]
+JUICE_FLAGS = ["-DJUICE_STATIC", "-DJUICE_EXPORTS", "-DNO_SERVER", "-DUSE_NETTLE=0", "-DRELEASE=1", "-std=c11", "-w"]
+JUICE_LIBS = {"windows": ["-lbcrypt", "-liphlpapi"], "linux": []}
 # Linux: glibc 2.31, so the library also loads on older distributions and container runtimes.
 TARGETS = {"windows": ("x86_64-windows-gnu", f"{MOD_ID}.dll"), "linux": ("x86_64-linux-gnu.2.31", f"lib{MOD_ID}.so")}
 WARN = ["-Wall", "-Wextra", "-Werror", "-std=c11"]
-INCLUDE = ["-I", str(SRC), "-I", str(modcore.SRC), "-I", str(modcore.SRC / "online"), "-I", str(modcore.SRC / "updater")]
+INCLUDE = ["-I", str(JUICE / "include"), "-DJUICE_STATIC", "-I", str(SRC), "-I", str(modcore.SRC), "-I", str(modcore.SRC / "online"), "-I", str(modcore.SRC / "updater")]
 
 
 def version():
@@ -67,17 +75,32 @@ def run(cmd):
     subprocess.run([str(c) for c in cmd], check=True)
 
 
+def build_juice(zig, triple, target, debug):
+    """libjuice's objects for target, compiled apart (its own flags)."""
+    out = BUILD / "obj" / target / "juice"
+    out.mkdir(parents=True, exist_ok=True)
+    objs = []
+    extra = ["-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-D_CRT_SECURE_NO_WARNINGS"] if target == "windows" else ["-fPIC", "-D_GNU_SOURCE"]
+    for s in JUICE_SOURCES:
+        o = out / (s[:-2] + ".o")
+        run([zig, "cc", "-target", triple, "-c", "-O0" if debug else "-O2", *JUICE_FLAGS, *extra,
+             "-I", JUICE / "include" / "juice", "-I", JUICE / "include", "-o", o, JUICE / "src" / s])
+        objs.append(o)
+    return objs
+
+
 def build(zig, target, debug):
     triple, name = TARGETS[target]
+    juice = build_juice(zig, triple, target, debug)
     out_dir = mod_dir() / "plugin"
     out_dir.mkdir(parents=True, exist_ok=True)
     core, libs = core_sources(target)
     cmd = [zig, "cc", "-target", triple, "-shared", "-fvisibility=hidden", "-O0" if debug else "-O2", "-g" if debug else "-s",
            *WARN, *INCLUDE, *PRODUCT, f'-D{ENV}_VERSION="{version()}"', "-o", out_dir / name,
-           *[SRC / s for s in SOURCES], *core]
+           *[SRC / s for s in SOURCES], *core, *juice]
     if target == "linux":
         cmd += ["-fPIC", "-D_GNU_SOURCE=", "-Wl,--no-undefined"]
-    run(cmd + libs)
+    run(cmd + libs + JUICE_LIBS[target])
     for junk in list(out_dir.glob("*.lib")) + ([] if debug else list(out_dir.glob("*.pdb"))):
         junk.unlink()
 
@@ -128,11 +151,12 @@ def test(zig):
     out.parent.mkdir(parents=True, exist_ok=True)
     tests = [HERE / "tests" / "test_plugin.c"]
     mine = [SRC / s for s in SOURCES if s != "plugin.c"]   # plugin.c needs the runtime: tests fake what it calls
+    juice = build_juice(zig, "native", target, False)
     cmd = [zig, "cc", *WARN, *INCLUDE, *PRODUCT, f'-D{ENV}_VERSION="{version()}"', "-o", out, *tests, *mine,
-           *[modcore.SRC / s for s in modcore.SOURCES + plat]]
+           *[modcore.SRC / s for s in modcore.SOURCES + plat], *juice]
     if target == "linux":
         cmd += ["-D_GNU_SOURCE=", "-lpthread", "-ldl"]
-    run(cmd + libs)
+    run(cmd + libs + JUICE_LIBS[target])
     run([out])
 
 
