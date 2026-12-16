@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.1.0
 
 - Multiplayer > Infinity: create or join an online match on the game's own pages. "LAN or Virtual LAN" stays on the LAN.
-  Needs a GoldenEye 007 XBLA PC with `online_set`; on an older one the matches stay on the Online page.
+  Needs GoldenEye 007 XBLA PC 1.1.0 (InfinityMP); on 1.0.0 the matches stay on the Online page.
 - Matches work on a server with an https address without a port.
 - Server: behind a proxy on the same machine, the matches' rate limit counts each player's own address
   (`CF-Connecting-IP`, as the seat API does) instead of everyone as one.

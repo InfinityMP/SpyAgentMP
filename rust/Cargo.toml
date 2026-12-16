@@ -4,7 +4,7 @@ resolver = "2"
 members = ["rules", "server", "syslink"]
 
 [workspace.package]
-version = "2.0.0"   # = VERSION
+version = "2.1.0"   # = VERSION
 edition = "2021"
 license = "GPL-3.0-or-later"
 
