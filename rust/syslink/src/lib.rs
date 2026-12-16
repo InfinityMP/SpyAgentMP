@@ -23,7 +23,8 @@
 //!
 //! Hardening (the VM is shared): bodies are at most [`BODY_MAX`] bytes, a signal's data at most [`SIGNAL_MAX`], every
 //! call is counted against its address ([`RATE_PER_SEC`]) before anything is decoded, and the ticket is checked before
-//! the body is read.
+//! the body is read. Behind a proxy on the same machine the address is the proxy's `CF-Connecting-IP`; from anyone
+//! else that header is ignored.
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
@@ -255,9 +256,20 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// The client's address, as the seat API takes it: a proxy on this machine (the only loopback peer) says it in
+/// CF-Connecting-IP; a direct call is its TCP peer, whatever it claims.
+fn client_ip(peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+    let peer = peer.ip().to_canonical();
+    if !peer.is_loopback() {
+        return peer;
+    }
+    let said = headers.get("cf-connecting-ip").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<IpAddr>().ok());
+    said.map_or(peer, |ip| ip.to_canonical())
+}
+
 /// The calling player's name, after the address's rate and the ticket's signature.
-fn caller(s: &Shared, ip: IpAddr, headers: &HeaderMap) -> Result<String, ApiError> {
-    if !s.limiter.lock().unwrap().allow(ip, Instant::now()) {
+fn caller(s: &Shared, peer: SocketAddr, headers: &HeaderMap) -> Result<String, ApiError> {
+    if !s.limiter.lock().unwrap().allow(client_ip(peer, headers), Instant::now()) {
         return Err(ApiError::new(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED", "too many calls: slow down"));
     }
     let unauth = ApiError::new(StatusCode::UNAUTHORIZED, "TICKET_INVALID", "a seat ticket is needed");
@@ -281,7 +293,7 @@ fn turn_json(t: &Option<Turn>) -> Value {
 }
 
 async fn list((State(s), ConnectInfo(a), h): Ctx) -> Result<Json<Value>, ApiError> {
-    let name = caller(&s, a.ip(), &h)?;
+    let name = caller(&s, a, &h)?;
     let rooms = s.rooms.lock().unwrap();
     let mut list: Vec<(u64, Value)> = rooms
         .rooms
@@ -298,7 +310,7 @@ async fn list((State(s), ConnectInfo(a), h): Ctx) -> Result<Json<Value>, ApiErro
 }
 
 async fn create((State(s), ConnectInfo(a), h): Ctx) -> Result<Json<Value>, ApiError> {
-    let name = caller(&s, a.ip(), &h)?;
+    let name = caller(&s, a, &h)?;
     let mut rooms = s.rooms.lock().unwrap();
     rooms.leave(&name);
     if rooms.rooms.len() >= ROOMS_MAX {
@@ -315,7 +327,7 @@ async fn create((State(s), ConnectInfo(a), h): Ctx) -> Result<Json<Value>, ApiEr
 }
 
 async fn join(Path(id): Path<u32>, (State(s), ConnectInfo(a), h): Ctx) -> Result<Json<Value>, ApiError> {
-    let name = caller(&s, a.ip(), &h)?;
+    let name = caller(&s, a, &h)?;
     let mut rooms = s.rooms.lock().unwrap();
     if rooms.by_name.get(&name).map(|(r, _)| *r) != Some(id) {
         rooms.enter(id, &name)?;
@@ -324,7 +336,7 @@ async fn join(Path(id): Path<u32>, (State(s), ConnectInfo(a), h): Ctx) -> Result
 }
 
 async fn leave((State(s), ConnectInfo(a), h): Ctx) -> Result<StatusCode, ApiError> {
-    let name = caller(&s, a.ip(), &h)?;
+    let name = caller(&s, a, &h)?;
     s.rooms.lock().unwrap().leave(&name);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -336,7 +348,7 @@ struct Signal {
 }
 
 async fn signal((State(s), ConnectInfo(a), h): Ctx, body: axum::body::Bytes) -> Result<StatusCode, ApiError> {
-    let name = caller(&s, a.ip(), &h)?;   // before the body is decoded
+    let name = caller(&s, a, &h)?;   // before the body is decoded
     let sig: Signal = serde_json::from_slice(&body).map_err(|_| ApiError::new(StatusCode::BAD_REQUEST, "BAD_REQUEST", "expected {to, data}"))?;
     if sig.data.len() > SIGNAL_MAX {
         return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, "TOO_LARGE", "the signal is too large"));
@@ -366,7 +378,7 @@ struct Wait {
 }
 
 async fn events(Query(q): Query<Wait>, (State(s), ConnectInfo(a), h): Ctx) -> Result<Json<Value>, ApiError> {
-    let name = caller(&s, a.ip(), &h)?;
+    let name = caller(&s, a, &h)?;
     let deadline = Instant::now() + Duration::from_secs(q.wait.min(WAIT_MAX));
     loop {
         let notify = {

@@ -16,6 +16,11 @@ struct T {
 }
 
 fn setup() -> T {
+    setup_from([198, 51, 100, 1])
+}
+
+/// The service as a TCP peer at this address sees it.
+fn setup_from(peer: [u8; 4]) -> T {
     let key = ticket::Issuer::generate();
     let issuer = ticket::Issuer::new("k1", key);
     let mut tickets = ticket::TicketVerifier::default();
@@ -25,7 +30,7 @@ fn setup() -> T {
         tickets,
         turn: Some(spyagentmp_syslink::Turn { host: "203.0.113.7".into(), port: 3480, username: "u".into(), password: "p".into() }),
     };
-    let app = spyagentmp_syslink::router(&opts).layer(MockConnectInfo(SocketAddr::from(([198, 51, 100, 1], 5000))));
+    let app = spyagentmp_syslink::router(&opts).layer(MockConnectInfo(SocketAddr::from((peer, 5000))));
     T { app, issuer }
 }
 
@@ -151,6 +156,36 @@ async fn one_address_is_rate_limited() {
         }
     }
     assert!(limited);
+}
+
+impl T {
+    /// Uses up the rate of the address this CF-Connecting-IP names; whether the limit came.
+    async fn drain(&self, cf: &str) -> bool {
+        for _ in 0..(spyagentmp_syslink::RATE_BURST as usize * 4) {
+            if self.status_from(cf).await == StatusCode::TOO_MANY_REQUESTS {
+                return true;
+            }
+        }
+        false
+    }
+    async fn status_from(&self, cf: &str) -> StatusCode {
+        let req = Request::builder().uri("/syslink/v1/rooms").header("cf-connecting-ip", cf).body(Body::empty()).unwrap();
+        self.app.clone().oneshot(req).await.unwrap().status()
+    }
+}
+
+#[tokio::test]
+async fn behind_the_local_proxy_each_player_has_their_own_rate() {
+    let t = setup_from([127, 0, 0, 1]);
+    assert!(t.drain("203.0.113.1").await);
+    assert_eq!(t.status_from("203.0.113.2").await, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_direct_caller_cannot_name_another_address() {
+    let t = setup();
+    assert!(t.drain("203.0.113.1").await);
+    assert_eq!(t.status_from("203.0.113.2").await, StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[tokio::test]

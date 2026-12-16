@@ -1,8 +1,14 @@
 # HTTPS in front of the seat API (compose profile "https").
 {$SPYAGENTMP_DOMAIN} {
+	# System Link matches (rust/syslink): the mod asks for them on the same address.
+	handle /syslink/* {
+		reverse_proxy 127.0.0.1:7001 {
+			header_up Cf-Connecting-Ip {remote_host}
+		}
+	}
 	reverse_proxy 127.0.0.1:7000 {
-		# The seat server rate-limits per player address; it reads this
-		# header from loopback peers only. Caddy overwrites any value a
+		# The server rate-limits per player address (the matches above
+		# too); it reads this header from loopback peers only. Caddy overwrites any value a
 		# client sent.
 		header_up Cf-Connecting-Ip {remote_host}
 	}
