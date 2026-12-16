@@ -7,6 +7,7 @@
 - Matches work on a server with an https address without a port.
 - Server: behind a proxy on the same machine, the matches' rate limit counts each player's own address
   (`CF-Connecting-IP`, as the seat API does) instead of everyone as one.
+- Server: a player is named only by their seat ticket, so nobody can play as someone else (npln 56fed1e).
 
 ## 2.0.0
 
