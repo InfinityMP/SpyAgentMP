@@ -203,6 +203,8 @@ static void u_privacy_notes(const InfUi *ui) {
 
 // ---- System Link matches: a view of their own (the account page leaves no room), opened from its first row
 static int g_matches;   // the page shows the matches
+static int g_has_matches = 1;
+void spymp_page_matches(int on) { g_has_matches = on; }
 
 // An action row; 1 in the build after it was pressed.
 static int act_row(Build *b, const char *label, const char *value, const char *id) {
@@ -260,6 +262,7 @@ static void matches_rows(Build *b) {
 
 // The account page's first row while signed in: the matches, and where this copy is in them.
 static void matches_entry(Build *b) {
+    if (!g_has_matches) return;
     OnlineSnapshot s;
     online_core_snapshot(&s);
     if (!s.has_pin || !s.name[0]) return;

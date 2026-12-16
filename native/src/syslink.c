@@ -414,21 +414,32 @@ static int read_account(Account *a) {
     return a->pin[0] != 0;
 }
 
-// The matches service: SPYMP_SYSLINK, else the seat server's address with the next port (7000 -> 7001).
+// The matches service: an https:// server without a port has it on the same address (its proxy sends /syslink/ there),
+// never in the clear; a server with a port, on the next one (7000 -> 7001).
+int syslink_service_of(const char *base, char *out, size_t cap) {
+    const char *host = strstr(base, "://");
+    host = host ? host + 3 : base;
+    const char *colon = strrchr(host, ':');
+    if (!colon) {
+        if (strncmp(base, "https://", 8) || strlen(base) >= cap) return 0;
+        snprintf(out, cap, "%s", base);
+        return 1;
+    }
+    if (strchr(colon, '/')) return 0;
+    const long port = strtol(colon + 1, NULL, 10);
+    if (port <= 0 || port >= 65535) return 0;
+    snprintf(out, cap, "%.*s:%ld", (int)(colon - base), base, port + 1);
+    return 1;
+}
+
+// SPYMP_SYSLINK names another one (to test).
 static int service_of(const char *base, char *out, size_t cap) {
     if (plat_getenv("SPYMP_SYSLINK", out, cap) && out[0]) {
         size_t n = strlen(out);
         while (n && out[n - 1] == '/') out[--n] = 0;
         return 1;
     }
-    const char *host = strstr(base, "://");
-    host = host ? host + 3 : base;
-    const char *colon = strrchr(host, ':');
-    if (!colon || strchr(colon, '/')) return 0;
-    const long port = strtol(colon + 1, NULL, 10);
-    if (port <= 0 || port >= 65535) return 0;
-    snprintf(out, cap, "%.*s:%ld", (int)(colon - base), base, port + 1);
-    return 1;
+    return syslink_service_of(base, out, cap);
 }
 
 static void read_turn(const char *v) {
@@ -471,6 +482,9 @@ static void list_rooms(void) {
         int64_t in = 0;
         if (nxj_is_object(you) && nxj_int(nxj_get(you, "room"), &in) && !atomic_load(&g_my_slot))
             service_call("POST", "/syslink/v1/leave", NULL, body, ANSWER_CAP, 10000);
+        plat_lock(&g_lock);
+        if (g_view.state == SYSLINK_NO_SERVICE) g_view.state = SYSLINK_READY, g_view.note[0] = 0;   // it answers again
+        plat_unlock(&g_lock);
     } else if (st == 404 || st == 0) {
         char service[256];
         plat_lock_shared(&g_lock);
@@ -502,10 +516,18 @@ static void run_command(int cmd, uint32_t room) {
             char code[48] = "";
             nxj_str(nxj_get(nxj_get(nxj_value(body), "error"), "code"), code, sizeof code);
             mod_log("syslink: %s refused (%d %s)", cmd == CMD_HOST ? "hosting" : "joining", st, code);
+            plat_lock(&g_lock);
+            snprintf(g_view.error, sizeof g_view.error, "%s",
+                     !strcmp(code, "ROOM_FULL")        ? mod_tr("spyagentmp.sl.e_full", "That match is full.")
+                     : !strcmp(code, "ROOM_NOT_FOUND") ? mod_tr("spyagentmp.sl.e_gone", "That match is over.")
+                     : !strcmp(code, "ROOMS_FULL")     ? mod_tr("spyagentmp.sl.e_rooms", "The server has no room for another match.")
+                     : st == 0                         ? mod_tr("spyagentmp.sl.e_offline", "The server does not answer.")
+                                                       : mod_tr("spyagentmp.sl.e_refused", "The server refused. Try again."));
+            plat_unlock(&g_lock);
         }
     }
     plat_lock(&g_lock);
-    g_view.busy = 0;
+    g_view.busy = atomic_load(&g_cmd) != CMD_NONE;   // another one came meanwhile
     plat_unlock(&g_lock);
     g_list_at = 0;   // the list again at once
     free(body);
@@ -587,7 +609,7 @@ static void ctl_thread(void *arg) {
             plat_unlock(&g_lock);
             acct = now_acct;
             seat_at = 0, backoff = 5000;
-            if (!signed_in) set_note(SYSLINK_SIGNED_OUT, "Sign in to play System Link online.");
+            if (!signed_in) set_note(SYSLINK_SIGNED_OUT, "Sign in first: Help & Options, Online Settings, Online.");
             else {
                 char service[256] = "";
                 if (!service_of(acct.base, service, sizeof service)) {
@@ -653,7 +675,12 @@ static void ctl_thread(void *arg) {
             }
             flush_queue();
             watch_peers();
-        } else atomic_store(&g_cmd, CMD_NONE);
+        } else {
+            plat_lock(&g_lock);
+            atomic_store(&g_cmd, CMD_NONE);
+            g_view.busy = 0;
+            plat_unlock(&g_lock);
+        }
         plat_event_wait(g_wake, 500);
     }
     // the game's exit: out of the match, then the seat, quickly
@@ -728,13 +755,58 @@ void syslink_watch(void) {
 }
 
 static void command(int cmd, uint32_t room) {
+    plat_lock(&g_lock);
+    g_view.busy = 1;
+    g_view.error[0] = 0;
     atomic_store(&g_cmd_room, room);
     atomic_store(&g_cmd, cmd);
+    plat_unlock(&g_lock);
     if (g_wake) plat_event_set(g_wake);
 }
 void syslink_host(void) { command(CMD_HOST, 0); }
 void syslink_join(uint32_t room) { command(CMD_JOIN, room); }
 void syslink_leave(void) { command(CMD_LEAVE, 0); }
+
+// ---- Multiplayer > Infinity (GePluginOnline): the game's menu thread
+static int o_state(void *user, char *text, uint32_t size) {
+    (void)user;
+    SyslinkView v;
+    syslink_view(&v);
+    syslink_watch();
+    snprintf(text, size, "%s", v.state != SYSLINK_READY ? v.note : v.error);
+    if (v.state != SYSLINK_READY && !v.room) return GE_ONLINE_OFF;
+    if (v.busy) return GE_ONLINE_BUSY;
+    if (!v.room) return GE_ONLINE_READY;
+    if (!strcmp(v.host, v.members[v.slot - 1].name) || v.slot == 1) return GE_ONLINE_IN;
+    // joined: once the host (slot 1, who made the room) can be reached
+    const int link = v.members[0].link;
+    return link == SYSLINK_LINK_DIRECT || link == SYSLINK_LINK_RELAY ? GE_ONLINE_IN : GE_ONLINE_BUSY;
+}
+
+static int o_matches(void *user, GeOnlineMatch *out, int max) {
+    (void)user;
+    SyslinkView v;
+    syslink_view(&v);
+    if (!v.listed) return -1;
+    int n = 0;
+    for (; n < v.nrooms && n < max; n++) {
+        out[n].id = v.rooms[n].id;
+        snprintf(out[n].host, sizeof out[n].host, "%s", v.rooms[n].host);
+        out[n].players = v.rooms[n].players;
+        out[n].max_players = SYSLINK_SLOTS;
+    }
+    return n;
+}
+
+static void o_host(void *user) { (void)user, syslink_host(); }
+static void o_join(void *user, uint32_t id) { (void)user, syslink_join(id); }
+static void o_leave(void *user) { (void)user, syslink_leave(); }
+
+static const GePluginOnline kOnline = {
+    .size = sizeof(GePluginOnline), .user = NULL, .entry = "Infinity",
+    .state = o_state, .matches = o_matches, .host = o_host, .join = o_join, .leave = o_leave,
+};
+const GePluginOnline *syslink_online(void) { return &kOnline; }
 
 void syslink_start(const GePluginApi *api, GePlugin *self) {
     g_api = api, g_self = self;

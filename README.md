@@ -13,8 +13,7 @@ The N64 SpyAgentMP (formerly GoldeneyeMP) is retired; its code and history are o
 2. Download `spyagentmp-mod-<version>.zip` from [Releases](https://github.com/InfinityMP/SpyAgentMP/releases) and extract
    it into `GoldenEye 007\resources\mods` (create the `mods` folder). The game loads it at its next start.
 3. Help & Options > Online Settings > Online: join with Discord. Your Infinity gamertag becomes your player name.
-4. System Link matches: host a match, or join one from the list.
-5. Multiplayer > System Link: play as on a LAN.
+4. Multiplayer > Infinity: Create Match, or Join Match and pick one from the list.
 
 Playing needs an Infinity account tied to Discord and a seat on the server.
 ## Host a server

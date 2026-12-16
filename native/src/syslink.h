@@ -5,6 +5,7 @@
 
 #include "ge_plugin.h"
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum { SYSLINK_ROOMS_MAX = 8, SYSLINK_SLOTS = 4, SYSLINK_NAME_MAX = 16 };
@@ -34,6 +35,7 @@ typedef struct {
 typedef struct {
     int state;                // SYSLINK_*
     char note[120];
+    char error[120];          // why the last host or join failed; "" when it worked, or runs
     int busy;                 // a host, join or leave is under way
     int listed;               // the list below was read at least once
     int nrooms;
@@ -46,6 +48,12 @@ typedef struct {
 
 // At the game's start, after the online core: sets the transport (inactive until a match is joined) and starts the
 // threads. Its end comes with syslink_stop, at the game's exit.
+// The matches service's base URL for a seat server's (an https:// server without a port serves both; otherwise it is
+// on the next port). 0: none known.
+int syslink_service_of(const char *base, char *out, size_t cap);
+// The game's Multiplayer > Infinity, for online_set.
+const GePluginOnline *syslink_online(void);
+
 void syslink_start(const GePluginApi *api, GePlugin *self);
 void syslink_stop(void);
 

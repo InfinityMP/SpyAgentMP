@@ -5,7 +5,8 @@
 //   2. the server list's files and announcer (the official Beholder, or SPYMP_DIRECTORY), the provider, then
 //      online_core_start(&host) and servers_follow() on its worker;
 //   3. the Infinity Account page (inf_start) as the game's Online page (page.c).
-//   4. System Link over the internet (syslink.c): the transport, idle until the player is in an online match.
+//   4. System Link over the internet (syslink.c): the transport, idle until the player is in an online match, and
+//      Multiplayer > Infinity, where matches are made and joined.
 #include "mod.h"
 #include "page.h"
 #include "syslink.h"
@@ -125,6 +126,10 @@ GE_PLUGIN_EXPORT int ge_plugin_init(const GePluginApi *api, uint32_t api_version
         return 3;
     }
     syslink_start(api, self);
+    if (GE_PLUGIN_HAS(api, online_set) && api->online_set) {
+        if (api->online_set(self, syslink_online())) spymp_page_matches(0);   // Multiplayer > Infinity has them
+        else mod_log("another mod has the online matches of the Multiplayer menu");
+    }
     mod_log("SpyAgentMP %s on GoldenEye %s (build %.16s), instance %d, directory %s", SPYMP_VERSION,
             api->port_version, api->game_build, api->instance, directory);
     return 0;
