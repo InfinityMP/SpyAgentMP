@@ -52,11 +52,11 @@ cert = "keys/lobby-cert.pem"
 key = "keys/lobby-key.pem"
 
 [identity]
-url = "https://id.anarqz.dev"
+url = "https://id.anarqz.dev"            # the tokens' issuer: stays on anarqz.dev (the mods key saved accounts by it)
 internal_url = "http://127.0.0.1:7999"
 
 [announce]
-beholder_url = "https://beholder.anarqz.dev"
+beholder_url = "https://beholder.infinitymp.dev"   # the same Beholder as beholder.anarqz.dev
 endpoint = "http://216.238.102.237:7002"
 name = "Infinity Official"
 key_file = "keys/beholder-ed25519.key"   # a NEW key, this server's own; its listing id goes into official_keys

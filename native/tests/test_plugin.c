@@ -27,6 +27,7 @@ int main(void) {
     CHECK(strcmp(npln_tr("account.title", "Account"), "Account") == 0);
     char url[64];
     CHECK(syslink_service_of("https://spyagentmp.anarqz.dev", url, sizeof url) && !strcmp(url, "https://spyagentmp.anarqz.dev"));
+    CHECK(syslink_service_of("https://spyagentmp.infinitymp.dev", url, sizeof url) && !strcmp(url, "https://spyagentmp.infinitymp.dev"));
     CHECK(syslink_service_of("http://216.238.102.237:7002", url, sizeof url) && !strcmp(url, "http://216.238.102.237:7003"));
     CHECK(syslink_service_of("https://play.example.net:7000", url, sizeof url) && !strcmp(url, "https://play.example.net:7001"));
     CHECK(!syslink_service_of("http://play.example.net", url, sizeof url));

@@ -24,7 +24,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define SPYMP_DEFAULT_DIRECTORY "https://beholder.anarqz.dev"
+#define SPYMP_DEFAULT_DIRECTORY "https://beholder.infinitymp.dev"   // (beholder.anarqz.dev is the same Beholder)
 
 static const GePluginApi *g_api;
 static GePlugin *g_self;

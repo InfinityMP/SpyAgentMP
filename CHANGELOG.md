@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.0
+
+- Infinity is moving to infinitymp.dev: the server list comes from https://beholder.infinitymp.dev by default (the
+  same Beholder as beholder.anarqz.dev). Servers and accounts saved on anarqz.dev keep working.
+
 ## 2.1.0
 
 - Multiplayer > Infinity: create or join an online match on the game's own pages. "LAN or Virtual LAN" stays on the LAN.
