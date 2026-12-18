@@ -64,8 +64,9 @@ static GePluginRow *add(Build *b, int kind, const char *label, const char *value
     return r;
 }
 
-// A paragraph as rows of at most WRAP characters, broken at spaces (a word longer than a row, an address, is cut).
-static void add_wrapped(Build *b, int kind, const char *text, const char *prefix) {
+// A paragraph as rows of at most WRAP characters, broken at spaces (a word longer than a row, an address, is split
+// across rows), every row with action (0: none).
+static void add_wrapped_act(Build *b, int kind, const char *text, const char *prefix, int action) {
     char line[WRAP + 8];
     const char *s = text ? text : "";
     int first = 1;
@@ -77,12 +78,19 @@ static void add_wrapped(Build *b, int kind, const char *text, const char *prefix
         if (len > room) {
             cut = room;
             while (cut > 0 && s[cut] != ' ') cut--;
-            if (cut == 0) cut = room;   // one long word
+            if (cut == 0) {   // one long word: an address breaks after a '/', anything else where the row ends
+                cut = room;
+                while (cut > 1 && s[cut - 1] != '/') cut--;
+                if (cut <= 1) cut = room;
+            }
         }
         snprintf(line, sizeof line, "%s%.*s", first && prefix ? prefix : "", (int)cut, s);
-        if (!add(b, kind, line, NULL, 0)) return;
+        if (!add(b, kind, line, NULL, action)) return;
         s += cut, first = 0;
     }
+}
+static void add_wrapped(Build *b, int kind, const char *text, const char *prefix) {
+    add_wrapped_act(b, kind, text, prefix, 0);
 }
 
 static int pressed(int action) {
@@ -273,18 +281,45 @@ static void matches_entry(Build *b) {
     if (act_row(b, mod_tr("spyagentmp.sl.entry", "System Link matches"), value, "sl.open")) g_matches = 1;
 }
 
+// ---- About: the attribution line and the license NobodyPlaysLonelyNow's terms ask every mod built on it to show
+// (npln/ADDITIONAL-TERMS.md, sections 1 and 3): the line verbatim and untranslated, its rows open the link.
+static int g_about;   // the page shows About
+#define SPYMP_SOURCE_URL "https://github.com/" NPLN_PRODUCT_REPO
+
+const char *const spymp_attribution = "Built on NobodyPlaysLonelyNow by anarqz, https://github.com/InfinityMP/NobodyPlaysLonelyNow";
+static const char kNplnUrl[] = "https://github.com/InfinityMP/NobodyPlaysLonelyNow";
+
+static void about_rows(Build *b) {
+    add(b, GE_ROW_HEADER, mod_tr("spyagentmp.about.title", "About SpyAgentMP"), NULL, 0);
+    add(b, GE_ROW_INFO, "SpyAgentMP", SPYMP_VERSION, 0);
+    const int npln = action_of("about.npln", NULL), source = action_of("about.source", NULL);
+    add_wrapped_act(b, GE_ROW_ACTION, spymp_attribution, NULL, npln);
+    add_wrapped(b, GE_ROW_INFO, "License: GNU AGPL-3.0-or-later + ADDITIONAL-TERMS.md", NULL);
+    add_wrapped_act(b, GE_ROW_ACTION, "Source: " SPYMP_SOURCE_URL, NULL, source);
+    if (pressed(npln)) plat_open_url(kNplnUrl);
+    if (pressed(source)) plat_open_url(SPYMP_SOURCE_URL);
+    if (act_row(b, mod_tr("spyagentmp.sl.back", "Back"), NULL, "about.back")) g_about = 0;
+}
+void spymp_page_about(int on) { g_about = on; }
+
 // ---- the GePluginPage
 static int page_rows(void *user, GePluginRow *out, int max) {
     (void)user;
-    Build b = {.out = out, .max = max - 0};
+    Build b = {.out = out, .max = max < ROWS_MAX ? max : ROWS_MAX};
     const uint64_t now = plat_ms();
     const int opened = g_last_build == 0 || now - g_last_build > 1000;
     g_last_build = now;
+    if (g_about) {
+        about_rows(&b);
+        g_pressed = 0;
+        return b.n;
+    }
     if (g_matches) {
         matches_rows(&b);
         g_pressed = 0;
         return b.n;
     }
+    b.max--;   // the last row is About's, whatever the account page needs
     matches_entry(&b);
     InfUi ui = {
         .ctx = &b, .opened = opened, .play_label = NULL,
@@ -294,6 +329,8 @@ static int page_rows(void *user, GePluginRow *out, int max) {
         .hero = u_hero, .copy = u_copy, .privacy_notes = u_privacy_notes,
     };
     inf_page(&ui);
+    b.max++;
+    if (act_row(&b, mod_tr("spyagentmp.about.entry", "About SpyAgentMP"), NULL, "about.open")) g_about = 1;
     // A press on a row that is no longer there (the page moved on) is forgotten.
     g_pressed = 0;
     g_field_action = 0;

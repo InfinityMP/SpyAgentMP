@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.3.0
+
+- The official server is https://spyagentmp.infinitymp.dev. Its old addresses (216.238.102.237:7002 and
+  spyagentmp.anarqz.dev), saved or still listed, are read as the new one, and the saved settings move to it once.
+  Your account and gamertag stay as they are.
+- SpyAgentMP is now under the GNU AGPL, version 3 or later, with NobodyPlaysLonelyNow's additional terms
+  (`npln/ADDITIONAL-TERMS.md`). Versions up to 2.2.0 keep GPL-3.0-or-later.
+- Online > About SpyAgentMP: "Built on NobodyPlaysLonelyNow by anarqz", the license and the source, with links.
+- Server: on NobodyPlaysLonelyNow c58c153. It takes identity tokens for its other addresses too (`[identity]
+  also_accept`), and says what it is built on at start and with `server --version`.
+- Needs a server with `also_accept` for https://spyagentmp.infinitymp.dev (the official one has it before this
+  release).
+
 ## 2.2.0
 
 - Infinity is moving to infinitymp.dev: the server list comes from https://beholder.infinitymp.dev by default (the

@@ -756,9 +756,8 @@ version = "0.1.0"
 dependencies = [
  "argon2",
  "axum",
- "base64 0.22.1",
  "config",
- "ed25519-dalek",
+ "identity-token",
  "product",
  "rand 0.8.8",
  "reqwest",
@@ -767,6 +766,16 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+]
+
+[[package]]
+name = "identity-token"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -939,6 +948,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "nex"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "gateway",
+ "hmac",
+ "md-5",
+ "rand 0.8.8",
+ "rustls",
+ "rustls-pki-types",
+ "sha1",
+ "sha2",
+ "ticket",
+ "tokio",
+ "tokio-rustls",
+ "tracing",
+]
+
+[[package]]
 name = "npln-server"
 version = "0.1.1"
 dependencies = [
@@ -947,6 +975,7 @@ dependencies = [
  "gateway",
  "identity",
  "lobby",
+ "nex",
  "product",
  "rand 0.8.8",
  "rcgen",
@@ -959,6 +988,7 @@ dependencies = [
  "time",
  "tokio",
  "toml",
+ "tracing",
  "tracing-subscriber",
 ]
 
@@ -1643,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "spyagentmp-rules"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "lobby",
  "product",
@@ -1652,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "spyagentmp-server"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "npln-server",
  "product",
@@ -1663,7 +1693,7 @@ dependencies = [
 
 [[package]]
 name = "spyagentmp-syslink"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "axum",
  "config",

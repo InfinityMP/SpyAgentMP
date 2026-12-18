@@ -10,6 +10,10 @@ async fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = args.first().map(String::as_str);
     let cfg = args.get(1).cloned().unwrap_or_else(|| "config/server.toml".into());
+    // The rooms alone never reach npln_server::run, which prints the attribution for every other serving command.
+    if cmd == Some("syslink") {
+        eprintln!("{}\n{}", npln_server::ATTRIBUTION, npln_server::LICENSE_NOTICE);
+    }
     if matches!(cmd, Some("seat") | Some("server") | Some("syslink")) {
         product::install(spyagentmp_rules::PRODUCT);
         let opts = match spyagentmp_syslink::Options::from_config(&cfg) {

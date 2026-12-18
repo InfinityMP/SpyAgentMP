@@ -54,9 +54,14 @@ key = "keys/lobby-key.pem"
 [identity]
 url = "https://id.anarqz.dev"            # the tokens' issuer: stays on anarqz.dev (the mods key saved accounts by it)
 internal_url = "http://127.0.0.1:7999"
+# Tokens are addressed to [announce] endpoint; these are this server's other addresses, which older mods (and, until
+# the endpoint moves, SpyAgentMP 2.3.0+) still address them to. Before the endpoint moved to infinitymp.dev:
+# also_accept = ["https://spyagentmp.infinitymp.dev", "http://216.238.102.237:7002"]
+also_accept = ["https://spyagentmp.anarqz.dev", "http://216.238.102.237:7002"]
 
 [announce]
 beholder_url = "https://beholder.infinitymp.dev"   # the same Beholder as beholder.anarqz.dev
-endpoint = "http://216.238.102.237:7002"
+# Caddy serves it on 443 (deploy/docker/Caddyfile): the seat API, and /syslink/* to the matches on 7003.
+endpoint = "https://spyagentmp.infinitymp.dev"
 name = "Infinity Official"
 key_file = "keys/beholder-ed25519.key"   # a NEW key, this server's own; its listing id goes into official_keys

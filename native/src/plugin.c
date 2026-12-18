@@ -115,6 +115,7 @@ GE_PLUGIN_EXPORT int ge_plugin_init(const GePluginApi *api, uint32_t api_version
     }
     servers_on_selected = account_server_selected;
     account_sync();
+    account_migrate_retired();   // settings on an old official address (the IP, anarqz.dev) move to infinitymp.dev
     online_core_post(job_follow, NULL);
     inf_start();
     inf_set_links(NULL, NULL, open_url);

@@ -9,5 +9,9 @@
 const GePluginPage *spymp_page(void);
 // Whether the page has the matches too: on a game without Multiplayer > Infinity (online_set).
 void spymp_page_matches(int on);
+// The page shows About (opened from its last row): the attribution line, the license and the source.
+void spymp_page_about(int on);
+// NobodyPlaysLonelyNow's attribution line (npln/ADDITIONAL-TERMS.md section 1), as About shows it.
+extern const char *const spymp_attribution;
 
 #endif

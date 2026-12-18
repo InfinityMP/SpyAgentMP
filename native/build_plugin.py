@@ -39,7 +39,12 @@ MOD_NAME = "SpyAgentMP"
 MOD_REPO = "InfinityMP/SpyAgentMP"            # the updater's GitHub repo
 RUNTIME_NAME = "GoldenEye-007-XBLA-PC"
 ENV = "SPYMP"
-PRODUCT = modcore.product_defines(id=MOD_ID, name=MOD_NAME, repo=MOD_REPO, env=ENV, runtime=RUNTIME_NAME, game=GAME_ID)
+OFFICIAL_SERVER = "https://spyagentmp.infinitymp.dev"
+# The official server's old addresses, lowercase, the oldest first: a setting or a listing that names one is the
+# official server at OFFICIAL_SERVER (npln mod-core seatapi.h).
+RETIRED_SERVERS = "http://216.238.102.237:7002,https://spyagentmp.anarqz.dev"
+PRODUCT = modcore.product_defines(id=MOD_ID, name=MOD_NAME, repo=MOD_REPO, env=ENV, runtime=RUNTIME_NAME, game=GAME_ID,
+                                  default_server=OFFICIAL_SERVER, retired_server=RETIRED_SERVERS)
 
 # The mod's own sources (native/src). Add each new file here.
 SOURCES = ["plugin.c", "page.c", "core_host.c", "i18n.c", "syslink.c"]
