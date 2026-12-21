@@ -1707,7 +1707,7 @@ dependencies = [
 
 [[package]]
 name = "spyagentmp-rules"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "lobby",
  "product",
@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "spyagentmp-server"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "npln-server",
  "product",
@@ -1727,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "spyagentmp-syslink"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "axum",
  "config",

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.1
+
+- Server: on NobodyPlaysLonelyNow 13b7890. It can take identity tokens signed under the Identity Provider's other
+  public URLs too (`[identity] also_issuer`), for its move from https://id.anarqz.dev to https://id.infinitymp.dev.
+  The mod is unchanged: it uses the Identity Provider its server names, and keeps your account across that move.
 ## 2.3.0
 
 - The official server is https://spyagentmp.infinitymp.dev. Its old addresses (216.238.102.237:7002 and
